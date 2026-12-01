@@ -6,7 +6,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, ContactShadows } from '@react-three/drei';
 import * as THREE from 'three';
 import { QuiltedPouchMesh } from './QuiltedPouchMesh';
-import { BlenderPouchModel, BLENDER_MODEL_PATH } from './BlenderPouchModel';
+import { BlenderPouchModel } from './BlenderPouchModel';
 import { HERO_THEMES } from '@/data/heroThemes';
 import { Check, Sparkles } from 'lucide-react';
 import { HeroProductPhoto } from '@/components/hero/HeroProductPhoto';
@@ -322,26 +322,8 @@ export function Hero3DCanvas({ activeTheme, onSelectTheme }) {
   const containerRef = useRef(null);
   const [isInView, setIsInView] = useState(true);
   const [is3DReady, setIs3DReady] = useState(false);
-  const [useBlenderModel, setUseBlenderModel] = useState(false);
+  const useBlenderModel = process.env.NEXT_PUBLIC_HAS_BLENDER_MODEL === 'true';
   const theme = activeTheme || HERO_THEMES[0];
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    // Check if armano-pouch.glb is available in /models/
-    fetch(BLENDER_MODEL_PATH, { method: 'HEAD' })
-      .then((res) => {
-        if (res.ok && res.status === 200) {
-          const type = res.headers.get('content-type') || '';
-          const len = parseInt(res.headers.get('content-length') || '0', 10);
-          if (!type.includes('text/html') && (len > 1000 || type.includes('model') || type.includes('octet-stream'))) {
-            setUseBlenderModel(true);
-          }
-        }
-      })
-      .catch(() => {
-        setUseBlenderModel(false);
-      });
-  }, []);
 
   useEffect(() => {
     if (!containerRef.current || typeof IntersectionObserver === 'undefined') return;

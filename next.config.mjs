@@ -1,8 +1,18 @@
+import fs from 'fs';
+import path from 'path';
+
+const hasBlenderModel = fs.existsSync(
+  path.join(process.cwd(), 'public', 'models', 'armano-pouch.glb')
+);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,
+  env: {
+    NEXT_PUBLIC_HAS_BLENDER_MODEL: hasBlenderModel ? 'true' : 'false',
+  },
   images: {
     formats: ['image/avif', 'image/webp'],
   },
