@@ -265,6 +265,42 @@ export default async function ProductDetailPage({ params }) {
                     {(product.brandingOptions || []).join(', ')}
                   </dd>
                 </div>
+
+                <div className="space-y-1 p-3 rounded-xs bg-[#F7F4EF]/70 border border-[#E8DED0]/60">
+                  <dt className="font-mono uppercase text-[#737373] text-[10px] tracking-wider font-semibold">
+                    Dimensions &amp; Tolerances
+                  </dt>
+                  <dd className="font-medium text-[#242424]">
+                    {product.dimensions || 'Owner confirmation required (graded to client tech-pack)'}
+                  </dd>
+                </div>
+
+                <div className="space-y-1 p-3 rounded-xs bg-[#F7F4EF]/70 border border-[#E8DED0]/60">
+                  <dt className="font-mono uppercase text-[#737373] text-[10px] tracking-wider font-semibold">
+                    Minimum Order Quantity (MOQ)
+                  </dt>
+                  <dd className="font-medium text-[#242424]">
+                    {product.moq || 'Owner confirmation required (provisional tiers: 10k / 20k / 50k)'}
+                  </dd>
+                </div>
+
+                <div className="space-y-1 p-3 rounded-xs bg-[#F7F4EF]/70 border border-[#E8DED0]/60">
+                  <dt className="font-mono uppercase text-[#737373] text-[10px] tracking-wider font-semibold">
+                    Sampling Availability
+                  </dt>
+                  <dd className="font-medium text-[#242424]">
+                    {product.samplingAvailability || 'Physical counter-sampling available (subject to confirmation)'}
+                  </dd>
+                </div>
+
+                <div className="space-y-1 p-3 rounded-xs bg-[#F7F4EF]/70 border border-[#E8DED0]/60">
+                  <dt className="font-mono uppercase text-[#737373] text-[10px] tracking-wider font-semibold">
+                    Production Lead Time
+                  </dt>
+                  <dd className="font-medium text-[#242424]">
+                    {product.productionLeadTime || 'Owner confirmation required (confirmed per batch)'}
+                  </dd>
+                </div>
               </dl>
             </div>
 

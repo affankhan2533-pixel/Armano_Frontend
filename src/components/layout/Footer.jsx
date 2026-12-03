@@ -128,8 +128,8 @@ export function Footer() {
             <Link href="/cookie-policy" className="hover:text-[#C5A059] transition-colors">
               Cookie Policy
             </Link>
-            <Link href="/returns-and-refunds" className="hover:text-[#C5A059] transition-colors">
-              Returns Policy
+            <Link href="/returns-refund-policy" className="hover:text-[#C5A059] transition-colors">
+              Returns &amp; Refund Policy
             </Link>
           </div>
         </div>

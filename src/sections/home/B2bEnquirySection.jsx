@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, Phone, Factory } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Factory } from 'lucide-react';
 import { EditorialReveal } from '@/components/motion/EditorialReveal';
 
 /**
@@ -50,19 +50,19 @@ export function B2bEnquirySection() {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <Link
               href="/contact#rfq"
-              className="group inline-flex items-center justify-center gap-3 px-9 py-4 rounded-xs bg-[#C5A059] text-[#10352C] hover:bg-[#D4B26F] transition-all duration-300 text-sm font-medium tracking-wide shadow-xl hover:shadow-2xl focus-visible:ring-2 focus-visible:ring-white"
+              className="group inline-flex items-center justify-center gap-3 px-8 py-3.5 min-h-[48px] rounded-sm bg-[#C5A059] text-[#0A261D] hover:bg-[#D4B26F] transition-all duration-300 text-sm font-semibold tracking-wide shadow-md focus-visible:ring-2 focus-visible:ring-white"
             >
-              <span>Request a Bulk Quote</span>
-              <ArrowRight className="w-4 h-4 text-[#10352C] group-hover:translate-x-1 transition-transform duration-300" />
+              <span>Discuss Your Project</span>
+              <ArrowRight className="w-4 h-4 text-[#0A261D] group-hover:translate-x-1 transition-transform duration-300" aria-hidden="true" />
             </Link>
 
-            <a
-              href="tel:+918591897469"
-              className="inline-flex items-center justify-center gap-2 px-7 py-4 rounded-xs border border-white/20 text-[#F7F4EF] hover:bg-white/10 transition-colors text-sm font-medium tracking-wide"
+            <Link
+              href="/products"
+              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 min-h-[48px] rounded-sm border border-[#C5A059]/60 text-[#FBF9F5] hover:bg-white/10 transition-colors text-sm font-medium tracking-wide focus-visible:ring-2 focus-visible:ring-[#C5A059]"
             >
-              <Phone className="w-4 h-4 text-[#C5A059]" />
-              <span className="font-mono">+91 8591897469</span>
-            </a>
+              <span>Explore Catalogue</span>
+              <ArrowUpRight className="w-4 h-4 text-[#C5A059]" aria-hidden="true" />
+            </Link>
           </div>
         </EditorialReveal>
       </div>

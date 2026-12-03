@@ -2,14 +2,15 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Menu, ChevronDown, Phone } from 'lucide-react';
+import { Menu, ChevronDown } from 'lucide-react';
 import { StickyNav } from '@/components/navigation/StickyNav';
 import { MegaMenu } from '@/components/navigation/MegaMenu';
 import { MobileDrawer } from '@/components/navigation/MobileDrawer';
 import { Button } from '@/components/ui/Button';
 
 /**
- * Site-Wide Minimal Premium Header Shell
+ * ARMANO — Primary B2B Navigation Header
+ * Links: Manufacturing, Catalogue, Materials & Customisation, Our Factory, Contact, Request a Quote CTA
  */
 export function Header() {
   const [isMegaMenuOpen, setIsMegaMenuOpen] = useState(false);
@@ -18,76 +19,82 @@ export function Header() {
   return (
     <>
       <StickyNav>
-        <header className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
+        <header className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-4">
           {/* Brand Wordmark */}
-          <Link href="/" className="group flex flex-col focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm py-1">
-            <span className="text-2xl font-serif tracking-[0.2em] text-[#10352C] group-hover:text-[#164E3D] transition-colors font-normal">
+          <Link
+            href="/"
+            className="group flex flex-col focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm py-1 shrink-0"
+          >
+            <span className="text-2xl font-serif tracking-[0.2em] text-[#0A261D] group-hover:text-[#164E3D] transition-colors font-normal">
               ARMANO
             </span>
-            <span className="text-[9px] tracking-[0.25em] uppercase text-[#C5A059] font-sans -mt-0.5 font-medium">
-              Direct B2B Manufacturer
+            <span className="text-[9px] tracking-[0.22em] uppercase text-[#8C6F34] font-sans -mt-0.5 font-semibold">
+              From Concept to Collection
             </span>
           </Link>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden lg:flex items-center space-x-8" aria-label="Primary Navigation">
+          <nav className="hidden lg:flex items-center space-x-6 xl:space-x-7" aria-label="Primary Navigation">
             <button
               type="button"
               onMouseEnter={() => setIsMegaMenuOpen(true)}
-              onClick={() => setIsMegaMenuOpen(!isMegaMenuOpen)}
-              className="text-xs tracking-wider uppercase text-[#242424] hover:text-[#10352C] flex items-center gap-1.5 transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm"
+              onClick={() => setIsMegaMenuOpen((prev) => !prev)}
+              className="text-xs tracking-wider uppercase text-[#121316] hover:text-[#0A261D] flex items-center gap-1.5 transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm cursor-pointer"
               aria-expanded={isMegaMenuOpen}
             >
-              <span>Manufacturing Divisions</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isMegaMenuOpen ? 'rotate-180 text-[#C5A059]' : 'text-[#737373]'}`} />
+              <span>Manufacturing</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  isMegaMenuOpen ? 'rotate-180 text-[#C5A059]' : 'text-[#5A5D64]'
+                }`}
+              />
             </button>
 
             <Link
               href="/products"
-              className="text-xs tracking-wider uppercase text-[#242424] hover:text-[#10352C] transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm"
+              className="text-xs tracking-wider uppercase text-[#121316] hover:text-[#0A261D] transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm"
             >
               Catalogue
             </Link>
 
             <Link
-              href="/about"
-              className="text-xs tracking-wider uppercase text-[#242424] hover:text-[#10352C] transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm"
+              href="/#materials"
+              className="text-xs tracking-wider uppercase text-[#121316] hover:text-[#0A261D] transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm whitespace-nowrap"
             >
-              About
+              Materials &amp; Customisation
+            </Link>
+
+            <Link
+              href="/about"
+              className="text-xs tracking-wider uppercase text-[#121316] hover:text-[#0A261D] transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm whitespace-nowrap"
+            >
+              Our Factory
             </Link>
 
             <Link
               href="/contact"
-              className="text-xs tracking-wider uppercase text-[#242424] hover:text-[#10352C] transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm"
+              className="text-xs tracking-wider uppercase text-[#121316] hover:text-[#0A261D] transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm"
             >
               Contact
             </Link>
           </nav>
 
-          {/* Right Header Actions */}
-          <div className="hidden lg:flex items-center space-x-6">
-            <a
-              href="tel:+918591897469"
-              className="flex items-center gap-2 text-xs text-[#4A4D53] hover:text-[#10352C] transition-colors focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm p-1"
-              title="Factory Direct Call"
-            >
-              <Phone className="w-3.5 h-3.5 text-[#C5A059]" />
-              <span className="font-mono">+91 8591897469</span>
-            </a>
-
-            <Button href="/contact" variant="primary" size="sm">
+          {/* Right Header Action */}
+          <div className="hidden lg:flex items-center shrink-0">
+            <Button href="/contact#rfq" variant="primary" size="sm">
               Request a Quote
             </Button>
           </div>
 
-          {/* Mobile Menu Toggle Button */}
+          {/* Mobile Menu Toggle Button (44x44 minimum touch target) */}
           <button
             type="button"
             onClick={() => setIsMobileDrawerOpen(true)}
             aria-label="Open Navigation Menu"
-            className="lg:hidden p-2 text-[#10352C] hover:text-[#164E3D] rounded-sm hover:bg-[#E8DED0]/50 focus-visible:ring-2 focus-visible:ring-[#C5A059] transition-colors"
+            aria-expanded={isMobileDrawerOpen}
+            className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center text-[#0A261D] hover:text-[#164E3D] rounded-sm hover:bg-[#E8D5B5]/40 focus-visible:ring-2 focus-visible:ring-[#C5A059] transition-colors"
           >
-            <Menu className="w-6 h-6" />
+            <Menu className="w-6 h-6" aria-hidden="true" />
           </button>
         </header>
 

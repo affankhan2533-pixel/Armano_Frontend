@@ -1,68 +1,60 @@
 /**
  * ARMANO Site Navigation Schemas
- * Header mega-menu, mobile navigation drawer, and multi-column B2B footer links.
+ * Identity: ARMANO — From Concept to Collection
  */
 
 export const navigationLinks = [
   {
-    name: 'Cosmetic Pouches',
-    href: '/cosmetic-pouches',
-    description: 'Boxy, dome, barrel & novelty silhouettes for beauty brands',
-  },
-  {
-    name: 'Tote Bags',
-    href: '/tote-bags',
-    description: 'Structured tote bags and carry-all silhouettes',
-  },
-  {
-    name: 'Corporate Gifting',
-    href: '/corporate-gifting',
-    description: 'Quilted velvet, metallic & evening packaging collections',
-  },
-  {
-    name: 'Custom Manufacturing',
+    name: 'Manufacturing',
     href: '/custom-manufacturing',
-    description: 'Bespoke OEM/ODM manufacturing directly from client tech-packs',
+    description: 'Four contract manufacturing divisions & OEM/ODM tooling',
   },
   {
-    name: 'About Factory',
-    href: '/about',
-    description: 'Facility profile and Mumbai manufacturing infrastructure',
-  },
-  {
-    name: 'Master Catalogue',
+    name: 'Catalogue',
     href: '/products',
-    description: 'Complete verified collection (AR-001 through AR-013)',
+    description: 'Complete master collection (AR-001 through AR-013)',
   },
   {
-    name: 'Contact & RFQ',
+    name: 'Materials & Customisation',
+    href: '/#materials',
+    description: 'Finishes, hardware, quilting & branding options',
+  },
+  {
+    name: 'Our Factory',
+    href: '/about',
+    description: 'Mumbai manufacturing facility & 4-stage process',
+  },
+  {
+    name: 'Contact',
     href: '/contact',
-    description: 'Direct procurement desk & factory sample requests',
+    description: 'Direct B2B procurement desk & sample requests',
   },
 ];
 
 export const footerLinks = {
   divisions: [
     { name: 'Cosmetic & Skincare Pouches', href: '/cosmetic-pouches' },
-    { name: 'Premium Tote Bags', href: '/tote-bags' },
-    { name: 'Luxury Corporate Gifting', href: '/corporate-gifting' },
-    { name: 'Bespoke OEM / ODM Tooling', href: '/custom-manufacturing' },
-    { name: 'Full Catalog (AR-001 – AR-013)', href: '/products' },
+    { name: 'Tote Bags & Carry-Alls', href: '/tote-bags' },
+    { name: 'Corporate & Luxury Gifting', href: '/corporate-gifting' },
+    { name: 'Custom OEM / ODM Manufacturing', href: '/custom-manufacturing' },
+    { name: 'Master Catalogue (AR-001 – AR-013)', href: '/products' },
   ],
   company: [
-    { name: 'Factory Heritage & Craftsmanship', href: '/about' },
-    { name: 'Direct Procurement Desk', href: '/contact' },
-    { name: 'Provisional Order Volumes (10k/20k/50k)', href: '/contact#rfq' },
+    { name: 'Our Factory — Mumbai', href: '/about' },
+    { name: 'Materials & Customisation', href: '/#materials' },
+    { name: 'ARMANO Manufacturing Desk', href: '/contact#rfq' },
+    { name: 'Contact Desk', href: '/contact' },
   ],
   legal: [
-    { name: 'Privacy Policy (Draft — Awaiting Client/Legal Approval)', href: '/privacy-policy' },
-    { name: 'Terms & Conditions (Draft — Awaiting Legal Review)', href: '/terms-and-conditions' },
-    { name: 'Cookie Policy (Draft — Zero Trackers)', href: '/cookie-policy' },
-    { name: 'Returns & Inspection Policy (Draft Terms)', href: '/returns-and-refunds' },
+    { name: 'Privacy Policy (Draft — Pending Legal Review)', href: '/privacy-policy' },
+    { name: 'Terms & Conditions (Draft — Pending Legal Review)', href: '/terms-and-conditions' },
+    { name: 'Cookie Policy (Draft — Pending Legal Review)', href: '/cookie-policy' },
+    { name: 'Cancellation, Returns & Refund Policy (Draft)', href: '/returns-refund-policy' },
   ],
   factoryContact: {
     address: 'Sion-Dharavi Industrial Facility, Mumbai, Maharashtra, India',
     phone: '+91 8591897469',
+    email: 'armanoindustries@gmail.com',
     contactPerson: 'Rehan',
   },
 };

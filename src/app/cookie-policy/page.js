@@ -1,80 +1,88 @@
 import Link from 'next/link';
 import { Container } from '@/components/ui/Container';
-import { Badge } from '@/components/ui/Badge';
 import { AlertTriangle, CheckCircle } from 'lucide-react';
 
 export const metadata = {
-  title: 'Cookie Policy (Zero-Tracker Disclosure) | ARMANO Manufacturer Mumbai',
-  description: 'Cookie policy and zero-tracking disclosure for ARMANO digital flagship. Privacy-first architecture without intrusive third-party ad pixels.',
+  title: 'Cookie Policy (Draft — Pending Legal Review) | ARMANO Manufacturer Mumbai',
+  description: 'Audit-backed cookie and browser storage disclosure for the ARMANO B2B manufacturing platform.',
 };
 
 export default function CookiePolicyPage() {
   return (
     <div className="py-12 sm:py-20 bg-[#FBF9F5] text-[#121316]">
       <Container size="narrow">
-        {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="mb-8">
           <ol className="flex items-center space-x-2 text-xs font-mono text-[#5A5D64]">
             <li><Link href="/" className="hover:text-[#0A261D]">Home</Link></li>
             <li>/</li>
-            <li className="text-[#C5A059] font-medium">Cookie Policy (Draft Shell)</li>
+            <li className="text-[#8C6F34] font-medium">Cookie Policy (Draft)</li>
           </ol>
         </nav>
 
-        {/* Mandatory Draft Disclaimer Banner */}
         <div className="mb-10 p-5 rounded-sm bg-amber-500/10 border-l-4 border-amber-600 text-amber-950 text-xs space-y-2">
           <div className="flex items-center gap-2 font-mono uppercase tracking-wider font-bold text-amber-800">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>[PROPOSED SPECIFICATION / DRAFT SHELL — PENDING FORMAL LEGAL REVIEW & CLIENT SIGN-OFF]</span>
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+            <span>DRAFT DISCLOSURE — PENDING INDIAN ADVOCATE &amp; OWNER REVIEW</span>
           </div>
           <p className="leading-relaxed">
-            This document represents a technical disclosure draft prepared during website foundation planning. It is NOT a final published policy. It outlines our zero-tracking architectural stance pending client operational sign-off.
+            This disclosure reflects the actual technical mechanisms currently implemented on the ARMANO platform. It is not legal certification and should be reviewed by an Indian advocate alongside our Privacy Policy.
           </p>
         </div>
 
-        {/* Document Content */}
-        <div className="space-y-8 bg-white p-8 sm:p-12 rounded-sm border border-[#E8D5B5] shadow-sm">
-          <div>
-            <Badge variant="outline">Privacy Architecture Disclosure</Badge>
-            <h1 className="text-3xl font-serif text-[#0A261D] mt-2 mb-3">
-              Cookie Policy & Tracking Architecture (Draft Shell)
+        <article className="space-y-8 text-sm text-[#4A4D53] leading-relaxed">
+          <header className="space-y-2 border-b border-[#E8D5B5] pb-6">
+            <h1 className="text-3xl sm:text-4xl font-serif text-[#0A261D] font-normal">
+              Cookie &amp; Storage Policy
             </h1>
-            <p className="text-xs text-[#5A5D64] font-mono">
-              Status: Zero Active Third-Party Ad Cookies Deployed
+            <p className="text-xs text-[#5A5D64]">
+              Audited against the live ARMANO codebase. Zero Google Analytics, Google Tag Manager, Meta Pixel, or advertising networks are installed.
             </p>
-          </div>
+          </header>
 
-          <div className="space-y-6 text-sm text-[#5A5D64] leading-relaxed">
-            <div className="p-4 rounded-sm bg-[#0A261D]/5 border border-[#0A261D]/15 flex items-start gap-3">
-              <CheckCircle className="w-5 h-5 text-[#0A261D] shrink-0 mt-0.5" />
-              <div className="text-xs text-[#0A261D] leading-relaxed">
-                <strong className="block font-medium mb-1">Zero Third-Party Advertising Pixels:</strong>
-                ARMANO does not deploy invasive cross-site tracking pixels (e.g. Meta Pixel, TikTok Pixel, Google Ads remarketing) in Phase 1.
-              </div>
+          <section className="space-y-3">
+            <h2 className="text-xl font-serif text-[#0A261D]">1. Technologies Actually Used</h2>
+            <div className="overflow-x-auto border border-[#E8D5B5] rounded-sm bg-white">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F3EFE6] text-[#0A261D] font-mono uppercase">
+                  <tr>
+                    <th className="p-3 border-b border-[#E8D5B5]">Name</th>
+                    <th className="p-3 border-b border-[#E8D5B5]">Category</th>
+                    <th className="p-3 border-b border-[#E8D5B5]">Purpose</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E8D5B5]/70">
+                  <tr>
+                    <td className="p-3 font-mono text-[#0A261D]">armano_admin_session</td>
+                    <td className="p-3">Essential (HTTP-only Cookie)</td>
+                    <td className="p-3">Used strictly on `/admin` for authenticated factory administrator sessions. Never set for public visitors.</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-mono text-[#0A261D]">armano_consent_v1</td>
+                    <td className="p-3">Essential (localStorage)</td>
+                    <td className="p-3">Stores your cookie preference choice (essential vs. optional aggregate analytics).</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-mono text-[#0A261D]">Cloudflare Turnstile</td>
+                    <td className="p-3">Essential Security (when configured)</td>
+                    <td className="p-3">Loaded on the RFQ form to protect against automated spam submissions.</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-mono text-[#0A261D]">Aggregate Page Counts</td>
+                    <td className="p-3">Optional Analytics (Consent-Gated)</td>
+                    <td className="p-3">Records anonymous page/SKU view counts only if you click &ldquo;Accept All&rdquo; or enable Analytics in preferences.</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
+          </section>
 
-            <section className="space-y-2">
-              <h2 className="text-base font-serif font-bold text-[#0A261D]">1. Essential Technical Cookies Only</h2>
-              <p>
-                The platform utilizes only strictly necessary first-party cookies and session state required for HTTP request routing, CSRF protection, and user interface preferences (such as mobile drawer state).
-              </p>
-            </section>
-
-            <section className="space-y-2">
-              <h2 className="text-base font-serif font-bold text-[#0A261D]">2. Cloudflare Security Tokens</h2>
-              <p>
-                When Cloudflare Turnstile anti-bot verification is integrated in Phase 3, standard ephemeral security challenge tokens may be set to block automated spam submissions to the RFQ desk.
-              </p>
-            </section>
-
-            <section className="space-y-2">
-              <h2 className="text-base font-serif font-bold text-[#0A261D]">3. Browser Control</h2>
-              <p>
-                Users may disable cookies entirely through their browser settings without degrading access to catalogue specifications or static content.
-              </p>
-            </section>
-          </div>
-        </div>
+          <section className="p-4 rounded-sm bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex items-start gap-2.5">
+            <CheckCircle className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              <strong>Advertising &amp; Cross-Site Tracking:</strong> Not used. ARMANO does not deploy advertising cookies, Meta Pixel, or behavioral profiling scripts.
+            </span>
+          </section>
+        </article>
       </Container>
     </div>
   );

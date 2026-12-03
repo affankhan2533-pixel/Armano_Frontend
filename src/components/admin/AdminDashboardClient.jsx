@@ -1,0 +1,788 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import {
+  Lock,
+  LogOut,
+  LayoutDashboard,
+  ClipboardList,
+  Package,
+  Settings,
+  Shield,
+  Search,
+  Download,
+  Plus,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  X,
+} from 'lucide-react';
+
+const STATUS_OPTIONS = [
+  'new',
+  'reviewing',
+  'contacted',
+  'qualified',
+  'quotation_sent',
+  'negotiation',
+  'converted',
+  'closed',
+  'spam',
+];
+
+const SAMPLE_STATUSES = ['pending', 'in_sampling', 'sent', 'approved', 'revision_requested'];
+const QUOTATION_STATUSES = ['pending', 'drafting', 'sent', 'negotiation', 'approved', 'declined'];
+
+export function AdminDashboardClient({ initialAdmin }) {
+  const [admin, setAdmin] = useState(initialAdmin);
+  const [activeTab, setActiveTab] = useState('overview');
+
+  // Login State
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
+
+  // Data States
+  const [overview, setOverview] = useState(null);
+  const [enquiries, setEnquiries] = useState([]);
+  const [searchQ, setSearchQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sortOrder, setSortOrder] = useState('newest');
+
+  // Selected Manufacturing Passport Modal
+  const [selectedPassport, setSelectedPassport] = useState(null);
+  const [passportNotes, setPassportNotes] = useState([]);
+  const [newNote, setNewNote] = useState('');
+  const [savingPassport, setSavingPassport] = useState(false);
+
+  // Products State
+  const [dbProducts, setDbProducts] = useState([]);
+  const [productsSeeded, setProductsSeeded] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [showAddProduct, setShowAddProduct] = useState(false);
+  const [newProduct, setNewProduct] = useState({
+    sku: '',
+    title: '',
+    category_slug: 'cosmetic-pouches',
+    category_name: 'Cosmetic & Skincare Pouches',
+    moq: 'Owner confirmation required',
+    production_lead_time: 'Owner confirmation required',
+    dimensions: 'Owner confirmation required',
+  });
+
+  // Settings State
+  const [settings, setSettings] = useState(null);
+  const [settingsMsg, setSettingsMsg] = useState('');
+
+  const loadDashboardData = useCallback(async () => {
+    if (!admin) return;
+    try {
+      const [ovRes, enqRes, prodRes, setRes] = await Promise.all([
+        fetch('/api/admin/overview'),
+        fetch(`/api/admin/enquiries?status=${encodeURIComponent(statusFilter)}&q=${encodeURIComponent(searchQ)}&sort=${sortOrder}`),
+        fetch('/api/admin/products'),
+        fetch('/api/admin/settings'),
+      ]);
+
+      if (ovRes.status === 401) {
+        setAdmin(null);
+        return;
+      }
+
+      const ovData = await ovRes.json();
+      if (ovData.success) setOverview(ovData.overview);
+
+      const enqData = await enqRes.json();
+      if (enqData.success) setEnquiries(enqData.enquiries || []);
+
+      const prodData = await prodRes.json();
+      if (prodData.success) {
+        setDbProducts(prodData.products || []);
+        setProductsSeeded(Boolean(prodData.seeded));
+      }
+
+      const setData = await setRes.json();
+      if (setData.success) setSettings(setData.settings);
+    } catch {
+      // handled gracefully
+    }
+  }, [admin, statusFilter, searchQ, sortOrder]);
+
+  useEffect(() => {
+    if (!admin) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      if (active) {
+        loadDashboardData();
+      }
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [admin, loadDashboardData]);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    setLoginLoading(true);
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setLoginError(data.error || 'Authentication failed.');
+      } else {
+        setAdmin(data.admin);
+        setPassword('');
+      }
+    } catch {
+      setLoginError('Network error during sign-in.');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/admin/logout', { method: 'POST' });
+    setAdmin(null);
+    setOverview(null);
+    setEnquiries([]);
+  };
+
+  const openPassport = async (item) => {
+    setSelectedPassport(item);
+    const res = await fetch(`/api/admin/enquiries/${item.id}`);
+    const data = await res.json();
+    if (data.success) {
+      setSelectedPassport(data.project);
+      setPassportNotes(data.notes || []);
+    }
+  };
+
+  const updatePassport = async (updates) => {
+    if (!selectedPassport) return;
+    setSavingPassport(true);
+    try {
+      const res = await fetch(`/api/admin/enquiries/${selectedPassport.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSelectedPassport(data.project);
+        loadDashboardData();
+      }
+    } finally {
+      setSavingPassport(false);
+    }
+  };
+
+  const addInternalNote = async (e) => {
+    e.preventDefault();
+    if (!selectedPassport || !newNote.trim()) return;
+    const res = await fetch(`/api/admin/enquiries/${selectedPassport.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note_text: newNote.trim() }),
+    });
+    const data = await res.json();
+    if (data.success) {
+      setPassportNotes((prev) => [data.note, ...prev]);
+      setNewNote('');
+    }
+  };
+
+  const seedProducts = async () => {
+    const res = await fetch('/api/admin/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'seed' }),
+    });
+    if (res.ok) loadDashboardData();
+  };
+
+  const saveEditedProduct = async (e) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    const res = await fetch(`/api/admin/products/${editingProduct.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editingProduct),
+    });
+    if (res.ok) {
+      setEditingProduct(null);
+      loadDashboardData();
+    }
+  };
+
+  const createNewProduct = async (e) => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newProduct),
+    });
+    if (res.ok) {
+      setShowAddProduct(false);
+      setNewProduct({
+        sku: '',
+        title: '',
+        category_slug: 'cosmetic-pouches',
+        category_name: 'Cosmetic & Skincare Pouches',
+        moq: 'Owner confirmation required',
+        production_lead_time: 'Owner confirmation required',
+        dimensions: 'Owner confirmation required',
+      });
+      loadDashboardData();
+    }
+  };
+
+  const saveSettings = async (e) => {
+    e.preventDefault();
+    setSettingsMsg('');
+    const res = await fetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    });
+    if (res.ok) {
+      setSettingsMsg('Settings saved and audited.');
+    }
+  };
+
+  // Unauthenticated View: Secure Sign-In Only
+  if (!admin) {
+    return (
+      <div className="min-h-[75vh] bg-[#FBF9F5] flex items-center justify-center px-4 py-16">
+        <div className="w-full max-w-md bg-white border border-[#E8D5B5] rounded-sm shadow-sm p-8 space-y-6">
+          <div className="text-center space-y-2">
+            <div className="w-12 h-12 rounded-full bg-[#0A261D] text-[#C5A059] flex items-center justify-center mx-auto">
+              <Lock className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#8C6F34] block">
+              Authorised Personnel Only
+            </span>
+            <h1 className="text-2xl font-serif text-[#0A261D]">
+              ARMANO Operations Desk
+            </h1>
+            <p className="text-xs text-[#5A5D64]">
+              Sign in with your provisioned administrator credentials.
+            </p>
+          </div>
+
+          {loginError && (
+            <div role="alert" className="p-3 rounded-sm bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{loginError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label htmlFor="admin-email" className="block text-xs font-mono uppercase tracking-wider text-[#121316] mb-1.5">
+                Administrator Email
+              </label>
+              <input
+                id="admin-email"
+                type="email"
+                required
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm border border-[#D8C3AC] rounded-sm focus:outline-none focus:border-[#0A261D]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="admin-password" className="block text-xs font-mono uppercase tracking-wider text-[#121316] mb-1.5">
+                Password
+              </label>
+              <input
+                id="admin-password"
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm border border-[#D8C3AC] rounded-sm focus:outline-none focus:border-[#0A261D]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loginLoading}
+              className="w-full py-3 rounded-sm bg-[#0A261D] hover:bg-[#164E3D] text-[#FBF9F5] text-sm font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {loginLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4 text-[#C5A059]" />}
+              <span>{loginLoading ? 'Verifying...' : 'Sign In to Admin Desk'}</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FBF9F5] text-[#121316] py-8 sm:py-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        {/* Top Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#E8D5B5]">
+          <div>
+            <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#8C6F34] block">
+              ARMANO Admin • {admin.role}
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-serif text-[#0A261D]">
+              Manufacturing Desk &amp; Passport Control
+            </h1>
+            <p className="text-xs text-[#5A5D64] mt-0.5">
+              Signed in as {admin.full_name} ({admin.email})
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-[#E8D5B5] bg-white hover:bg-[#F3EFE6] text-xs font-mono uppercase tracking-wider text-[#0A261D] self-start sm:self-auto cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5 text-[#8C6F34]" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap gap-2 border-b border-[#E8D5B5] pb-4">
+          {[
+            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+            { id: 'enquiries', label: 'Enquiries & Passports', icon: ClipboardList },
+            { id: 'products', label: 'Products', icon: Package },
+            { id: 'settings', label: 'Business Settings', icon: Settings },
+            { id: 'audit', label: 'Analytics & Audit', icon: Shield },
+          ].map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-sm text-xs font-mono uppercase tracking-wider border transition-colors cursor-pointer ${
+                activeTab === id
+                  ? 'bg-[#0A261D] text-[#FBF9F5] border-[#0A261D]'
+                  : 'bg-white text-[#121316] border-[#E8D5B5] hover:border-[#C5A059]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 text-[#C5A059]" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* TAB 1: OVERVIEW */}
+        {activeTab === 'overview' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            {[
+              { label: 'Total Enquiries', value: overview?.enquiries?.total ?? '—' },
+              { label: 'New Enquiries', value: overview?.enquiries?.new ?? '—' },
+              { label: 'Contacted Leads', value: overview?.enquiries?.contacted ?? '—' },
+              { label: 'Qualified Leads', value: overview?.enquiries?.qualified ?? '—' },
+              { label: 'Quotations Sent', value: overview?.enquiries?.quotation_sent ?? '—' },
+              { label: 'Converted Enquiries', value: overview?.enquiries?.converted ?? '—' },
+              { label: 'Catalogue Products', value: overview?.catalogueProducts ?? '—' },
+              { label: 'Aggregate Page Views', value: overview?.analytics?.totalPageViews ?? '—' },
+            ].map((stat) => (
+              <div key={stat.label} className="p-5 bg-white border border-[#E8D5B5] rounded-sm shadow-2xs">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-[#5A5D64] block">
+                  {stat.label}
+                </span>
+                <span className="text-2xl sm:text-3xl font-serif text-[#0A261D] mt-2 block">
+                  {stat.value}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* TAB 2: ENQUIRIES & PASSPORTS */}
+        {activeTab === 'enquiries' && (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row gap-3 justify-between">
+              <div className="flex flex-wrap gap-2 flex-1">
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="w-4 h-4 text-[#5A5D64] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    placeholder="Search ref, company, SKU..."
+                    value={searchQ}
+                    onChange={(e) => setSearchQ(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-[#E8D5B5] rounded-sm"
+                  />
+                </div>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-3 py-2 text-xs bg-white border border-[#E8D5B5] rounded-sm font-mono uppercase"
+                >
+                  <option value="all">All Statuses</option>
+                  {STATUS_OPTIONS.map((s) => (
+                    <option key={s} value={s}>{s.replace('_', ' ')}</option>
+                  ))}
+                </select>
+                <select
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value)}
+                  className="px-3 py-2 text-xs bg-white border border-[#E8D5B5] rounded-sm font-mono uppercase"
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                </select>
+              </div>
+              <a
+                href="/api/admin/enquiries/export"
+                download
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-sm bg-[#0A261D] text-[#FBF9F5] text-xs font-mono uppercase tracking-wider"
+              >
+                <Download className="w-3.5 h-3.5 text-[#C5A059]" />
+                <span>Export CSV</span>
+              </a>
+            </div>
+
+            <div className="bg-white border border-[#E8D5B5] rounded-sm overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F3EFE6] text-[#0A261D] font-mono uppercase border-b border-[#E8D5B5]">
+                  <tr>
+                    <th className="p-3">Reference</th>
+                    <th className="p-3">Customer</th>
+                    <th className="p-3">Company</th>
+                    <th className="p-3">Product</th>
+                    <th className="p-3">Quantity</th>
+                    <th className="p-3">Date</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Assigned</th>
+                    <th className="p-3">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E8D5B5]/60">
+                  {enquiries.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="p-8 text-center text-[#5A5D64]">
+                        No enquiries recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    enquiries.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#FBF9F5]">
+                        <td className="p-3 font-mono font-semibold text-[#0A261D]">{row.project_reference}</td>
+                        <td className="p-3">{row.contact_person}</td>
+                        <td className="p-3 font-medium">{row.company_name}</td>
+                        <td className="p-3">{row.product_sku}</td>
+                        <td className="p-3">{row.estimated_quantity}</td>
+                        <td className="p-3 font-mono">{new Date(row.created_at).toLocaleDateString()}</td>
+                        <td className="p-3 font-mono uppercase text-[11px]">{row.enquiry_status.replace('_', ' ')}</td>
+                        <td className="p-3">{row.assigned_admin_name || 'Unassigned'}</td>
+                        <td className="p-3">
+                          <button
+                            type="button"
+                            onClick={() => openPassport(row)}
+                            className="px-2.5 py-1 rounded-xs bg-[#0A261D] text-[#FBF9F5] text-[11px] font-mono cursor-pointer"
+                          >
+                            Open Passport
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: PRODUCTS */}
+        {activeTab === 'products' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[#5A5D64]">
+                Manage master SKUs, commercial MOQs, lead times, and publication visibility.
+              </p>
+              <div className="flex gap-2">
+                {!productsSeeded && (
+                  <button
+                    type="button"
+                    onClick={seedProducts}
+                    className="px-4 py-2 rounded-sm border border-[#C5A059] bg-[#F3EFE6] text-xs font-mono uppercase text-[#0A261D] cursor-pointer"
+                  >
+                    Import Master Catalogue (AR-001 – AR-013)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAddProduct(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[#0A261D] text-[#FBF9F5] text-xs font-mono uppercase cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#C5A059]" />
+                  <span>Add Product</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {dbProducts.map((p) => (
+                <div key={p.id} className="p-4 bg-white border border-[#E8D5B5] rounded-sm space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-bold text-[#0A261D]">{p.sku}</span>
+                    <span className={`px-2 py-0.5 rounded-xs text-[10px] font-mono uppercase ${p.is_published ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-200 text-stone-700'}`}>
+                      {p.is_published ? 'Published' : 'Unpublished'}
+                    </span>
+                  </div>
+                  <h3 className="font-serif text-base text-[#0A261D]">{p.title}</h3>
+                  <div className="text-[#5A5D64] space-y-0.5">
+                    <div><strong>MOQ:</strong> {p.moq}</div>
+                    <div><strong>Lead Time:</strong> {p.production_lead_time}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditingProduct(p)}
+                    className="mt-2 px-3 py-1.5 rounded-xs border border-[#E8D5B5] hover:border-[#0A261D] text-[#0A261D] font-mono text-[11px] cursor-pointer"
+                  >
+                    Edit Specifications
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: BUSINESS SETTINGS */}
+        {activeTab === 'settings' && settings && (
+          <form onSubmit={saveSettings} className="max-w-2xl bg-white border border-[#E8D5B5] rounded-sm p-6 space-y-4 text-xs">
+            <h2 className="text-xl font-serif text-[#0A261D]">Verified Business &amp; Facility Settings</h2>
+            {settingsMsg && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-sm flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{settingsMsg}</span>
+              </div>
+            )}
+            {[
+              ['business_name', 'Business Name'],
+              ['legal_entity_name', 'Legal Entity Name (Owner Verified)'],
+              ['contact_phone', 'Factory Phone'],
+              ['contact_email', 'Enquiry Email'],
+              ['address', 'Facility Address'],
+              ['operating_hours', 'Operating Hours'],
+              ['gstin', 'GSTIN (Where Verified)'],
+              ['policy_status', 'Legal Policy Approval Status'],
+            ].map(([key, label]) => (
+              <div key={key}>
+                <label className="block font-mono uppercase text-[10px] text-[#5A5D64] mb-1">{label}</label>
+                <input
+                  type="text"
+                  value={settings[key] || ''}
+                  onChange={(e) => setSettings({ ...settings, [key]: e.target.value })}
+                  className="w-full px-3 py-2 border border-[#E8D5B5] rounded-sm text-sm"
+                />
+              </div>
+            ))}
+            <label className="flex items-center gap-2 pt-2">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.notifications_enabled)}
+                onChange={(e) => setSettings({ ...settings, notifications_enabled: e.target.checked })}
+              />
+              <span>Enable Enquiry Email Notifications (requires verified Resend domain)</span>
+            </label>
+            <button type="submit" className="px-6 py-2.5 rounded-sm bg-[#0A261D] text-[#FBF9F5] font-mono uppercase cursor-pointer">
+              Save Business Settings
+            </button>
+          </form>
+        )}
+
+        {/* TAB 5: ANALYTICS & AUDIT */}
+        {activeTab === 'audit' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white border border-[#E8D5B5] rounded-sm p-6 space-y-3">
+              <h2 className="text-xl font-serif text-[#0A261D]">Aggregate Website Analytics (Zero PII)</h2>
+              <p className="text-xs text-[#5A5D64]">
+                Total Page Views: <strong>{overview?.analytics?.totalPageViews ?? 0}</strong> • Conversion Rate:{' '}
+                <strong>{overview?.analytics?.conversionRate !== null ? `${overview?.analytics?.conversionRate}%` : 'N/A'}</strong>
+              </p>
+              <div className="space-y-2 pt-2">
+                <h3 className="text-xs font-mono uppercase text-[#8C6F34]">Most Visited Product SKUs</h3>
+                {(overview?.analytics?.topProducts || []).length === 0 ? (
+                  <p className="text-xs text-[#5A5D64]">No aggregate product views recorded yet.</p>
+                ) : (
+                  overview.analytics.topProducts.map((tp) => (
+                    <div key={tp.sku} className="flex justify-between text-xs border-b border-[#F3EFE6] py-1.5">
+                      <span className="font-mono font-semibold">{tp.sku}</span>
+                      <span>{tp.views} views</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#E8D5B5] rounded-sm p-6 space-y-3">
+              <h2 className="text-xl font-serif text-[#0A261D]">Administrative Audit Events</h2>
+              <div className="space-y-2 max-h-96 overflow-y-auto text-xs">
+                {(overview?.recentAuditEvents || []).map((ev) => (
+                  <div key={ev.id} className="p-2.5 bg-[#FBF9F5] border border-[#E8D5B5]/70 rounded-xs">
+                    <div className="flex justify-between font-mono text-[10px] text-[#8C6F34]">
+                      <span>{ev.action}</span>
+                      <span>{new Date(ev.created_at).toLocaleString()}</span>
+                    </div>
+                    <div className="text-[#121316] mt-0.5">
+                      {ev.admin_email || 'System'} • {ev.resource_type} {ev.resource_id ? `(${ev.resource_id})` : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* MANUFACTURING PASSPORT DRAWER/MODAL */}
+      {selectedPassport && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex justify-end">
+          <div className="w-full max-w-2xl bg-white h-full overflow-y-auto p-6 sm:p-8 space-y-6">
+            <div className="flex items-start justify-between border-b border-[#E8D5B5] pb-4">
+              <div>
+                <span className="text-xs font-mono text-[#8C6F34] uppercase">{selectedPassport.project_reference}</span>
+                <h2 className="text-2xl font-serif text-[#0A261D]">{selectedPassport.company_name}</h2>
+                <p className="text-xs text-[#5A5D64]">{selectedPassport.contact_person} • {selectedPassport.business_email} • {selectedPassport.phone_number}</p>
+              </div>
+              <button type="button" onClick={() => setSelectedPassport(null)} aria-label="Close Passport" className="p-2 text-[#5A5D64] hover:text-[#0A261D] cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs bg-[#FBF9F5] p-4 border border-[#E8D5B5] rounded-sm">
+              <div><strong>SKU:</strong> {selectedPassport.product_sku}</div>
+              <div><strong>Quantity:</strong> {selectedPassport.estimated_quantity}</div>
+              <div><strong>Material:</strong> {selectedPassport.material_preference || '—'}</div>
+              <div><strong>Hardware:</strong> {selectedPassport.hardware_closure || '—'}</div>
+              <div><strong>Branding:</strong> {selectedPassport.branding_requirements || '—'}</div>
+              <div><strong>Dimensions:</strong> {selectedPassport.dimensions || '—'}</div>
+              <div className="col-span-2"><strong>Notes:</strong> {selectedPassport.technical_requirements || 'None'}</div>
+            </div>
+
+            {/* Workflow Status Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-mono uppercase text-[10px] mb-1">Enquiry Status</label>
+                <select
+                  disabled={savingPassport}
+                  value={selectedPassport.enquiry_status}
+                  onChange={(e) => updatePassport({ enquiry_status: e.target.value })}
+                  className="w-full p-2 border border-[#E8D5B5] rounded-sm"
+                >
+                  {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-mono uppercase text-[10px] mb-1">Sample Status</label>
+                <select
+                  disabled={savingPassport}
+                  value={selectedPassport.sample_approval_status}
+                  onChange={(e) => updatePassport({ sample_approval_status: e.target.value })}
+                  className="w-full p-2 border border-[#E8D5B5] rounded-sm"
+                >
+                  {SAMPLE_STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-mono uppercase text-[10px] mb-1">Quotation Status</label>
+                <select
+                  disabled={savingPassport}
+                  value={selectedPassport.quotation_status}
+                  onChange={(e) => updatePassport({ quotation_status: e.target.value })}
+                  className="w-full p-2 border border-[#E8D5B5] rounded-sm"
+                >
+                  {QUOTATION_STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {/* Internal Notes */}
+            <div className="space-y-3">
+              <h3 className="text-sm font-serif text-[#0A261D]">Internal Production Notes</h3>
+              <form onSubmit={addInternalNote} className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Add production or costing note..."
+                  value={newNote}
+                  onChange={(e) => setNewNote(e.target.value)}
+                  className="flex-1 px-3 py-2 text-xs border border-[#E8D5B5] rounded-sm"
+                />
+                <button type="submit" className="px-4 py-2 bg-[#0A261D] text-[#FBF9F5] text-xs font-mono rounded-sm cursor-pointer">
+                  Add Note
+                </button>
+              </form>
+              <div className="space-y-2">
+                {passportNotes.map((n) => (
+                  <div key={n.id} className="p-3 bg-[#F3EFE6]/60 border border-[#E8D5B5] rounded-xs text-xs">
+                    <div className="flex justify-between text-[10px] font-mono text-[#8C6F34] mb-1">
+                      <span>{n.admin_name}</span>
+                      <span>{new Date(n.created_at).toLocaleString()}</span>
+                    </div>
+                    <p>{n.note_text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Revision History */}
+            <div className="space-y-2">
+              <h3 className="text-sm font-serif text-[#0A261D]">Revision History</h3>
+              {(selectedPassport.revision_history || []).map((rev, i) => (
+                <div key={i} className="text-xs text-[#5A5D64] border-l-2 border-[#C5A059] pl-3 py-1">
+                  <div className="font-mono text-[10px]">{new Date(rev.timestamp).toLocaleString()} • {rev.actor}</div>
+                  <div className="text-[#121316]">{rev.event}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT PRODUCT MODAL */}
+      {editingProduct && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={saveEditedProduct} className="bg-white border border-[#E8D5B5] rounded-sm max-w-lg w-full p-6 space-y-4 text-xs">
+            <div className="flex justify-between items-center border-b border-[#E8D5B5] pb-3">
+              <h3 className="text-lg font-serif text-[#0A261D]">Edit {editingProduct.sku}</h3>
+              <button type="button" onClick={() => setEditingProduct(null)}><X className="w-4 h-4" /></button>
+            </div>
+            <input type="text" value={editingProduct.title} onChange={(e) => setEditingProduct({ ...editingProduct, title: e.target.value })} className="w-full p-2 border border-[#E8D5B5] rounded-sm" placeholder="Title" />
+            <input type="text" value={editingProduct.moq || ''} onChange={(e) => setEditingProduct({ ...editingProduct, moq: e.target.value })} className="w-full p-2 border border-[#E8D5B5] rounded-sm" placeholder="MOQ" />
+            <input type="text" value={editingProduct.production_lead_time || ''} onChange={(e) => setEditingProduct({ ...editingProduct, production_lead_time: e.target.value })} className="w-full p-2 border border-[#E8D5B5] rounded-sm" placeholder="Lead Time" />
+            <input type="text" value={editingProduct.dimensions || ''} onChange={(e) => setEditingProduct({ ...editingProduct, dimensions: e.target.value })} className="w-full p-2 border border-[#E8D5B5] rounded-sm" placeholder="Dimensions" />
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={editingProduct.is_published} onChange={(e) => setEditingProduct({ ...editingProduct, is_published: e.target.checked })} />
+              <span>Published in public catalogue</span>
+            </label>
+            <button type="submit" className="w-full py-2.5 bg-[#0A261D] text-[#FBF9F5] font-mono uppercase rounded-sm cursor-pointer">Save Product</button>
+          </form>
+        </div>
+      )}
+
+      {/* ADD PRODUCT MODAL */}
+      {showAddProduct && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={createNewProduct} className="bg-white border border-[#E8D5B5] rounded-sm max-w-lg w-full p-6 space-y-4 text-xs">
+            <div className="flex justify-between items-center border-b border-[#E8D5B5] pb-3">
+              <h3 className="text-lg font-serif text-[#0A261D]">Add Catalogue Product</h3>
+              <button type="button" onClick={() => setShowAddProduct(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <input type="text" required value={newProduct.sku} onChange={(e) => setNewProduct({ ...newProduct, sku: e.target.value })} className="w-full p-2 border border-[#E8D5B5] rounded-sm" placeholder="SKU (e.g. AR-014)" />
+            <input type="text" required value={newProduct.title} onChange={(e) => setNewProduct({ ...newProduct, title: e.target.value })} className="w-full p-2 border border-[#E8D5B5] rounded-sm" placeholder="Product Title" />
+            <input type="text" value={newProduct.moq} onChange={(e) => setNewProduct({ ...newProduct, moq: e.target.value })} className="w-full p-2 border border-[#E8D5B5] rounded-sm" placeholder="MOQ" />
+            <input type="text" value={newProduct.production_lead_time} onChange={(e) => setNewProduct({ ...newProduct, production_lead_time: e.target.value })} className="w-full p-2 border border-[#E8D5B5] rounded-sm" placeholder="Production Lead Time" />
+            <button type="submit" className="w-full py-2.5 bg-[#0A261D] text-[#FBF9F5] font-mono uppercase rounded-sm cursor-pointer">Create Product</button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -136,8 +136,9 @@ export async function POST(request) {
 
     const rfqData = validation.data;
     const referenceNumber = generateReferenceNumber();
+    const projectReference = referenceNumber.replace('RFQ-', 'AR-PRJ-');
 
-    // 7. Supabase Database Persistence
+    // 7. Supabase Database Persistence (rfq_enquiries + ARMANO Manufacturing Passport + consent_records)
     const supabase = getSupabaseServiceClient();
 
     if (!supabase) {
@@ -158,7 +159,7 @@ export async function POST(request) {
       }
     } else {
       // Execute database insert with Row Level Security
-      const { error: insertError } = await supabase
+      const { data: insertedEnquiry, error: insertError } = await supabase
         .from('rfq_enquiries')
         .insert({
           reference_number: referenceNumber,
@@ -177,7 +178,9 @@ export async function POST(request) {
           marketing_consent: rfqData.marketing_consent,
           email_status: 'pending',
           status: 'submitted',
-        });
+        })
+        .select('id')
+        .single();
 
       if (insertError) {
         console.error('[RFQ_PERSISTENCE_ERROR] Failed to insert enquiry record:', insertError.message);
@@ -189,6 +192,66 @@ export async function POST(request) {
           },
           { status: 500 }
         );
+      }
+
+      // Create ARMANO Manufacturing Passport record (best-effort if migration 003 is applied)
+      try {
+        const estimatedQuantityLabel =
+          rfqData.provisional_quantity === 'custom'
+            ? rfqData.custom_quantity || 'Custom'
+            : `${Number(rfqData.provisional_quantity).toLocaleString()} units`;
+
+        await supabase.from('manufacturing_projects').insert({
+          project_reference: projectReference,
+          enquiry_id: insertedEnquiry?.id || null,
+          company_name: rfqData.company_name,
+          contact_person: rfqData.contact_person,
+          business_email: rfqData.business_email,
+          phone_number: rfqData.phone_number,
+          division: rfqData.division || rfqData.product_category,
+          product_sku: rfqData.product_sku,
+          product_name: rfqData.product_name,
+          material_preference: rfqData.material_preference || '',
+          dimensions: rfqData.dimensions || '',
+          colour_preference: rfqData.colour_preference || '',
+          branding_requirements: rfqData.branding_requirements || '',
+          hardware_closure: rfqData.hardware_closure || '',
+          estimated_quantity: estimatedQuantityLabel,
+          technical_requirements: rfqData.customisation_requirements || '',
+          sample_approval_status: 'pending',
+          quotation_status: 'pending',
+          enquiry_status: 'new',
+          revision_history: [
+            {
+              timestamp: new Date().toISOString(),
+              event: 'Enquiry & Manufacturing Passport created via ARMANO Manufacturing Desk',
+              actor: 'Buyer Submission',
+            },
+          ],
+        });
+
+        await supabase.from('consent_records').insert([
+          {
+            consent_type: 'rfq_privacy',
+            essential_accepted: true,
+            analytics_accepted: false,
+            policy_version: rfqData.privacy_policy_version,
+            subject_reference: projectReference,
+          },
+          ...(rfqData.marketing_consent
+            ? [
+                {
+                  consent_type: 'rfq_marketing',
+                  essential_accepted: true,
+                  analytics_accepted: true,
+                  policy_version: rfqData.privacy_policy_version,
+                  subject_reference: projectReference,
+                },
+              ]
+            : []),
+        ]);
+      } catch (passportErr) {
+        console.warn('[PASSPORT_WARN] Secondary passport/consent insert skipped:', passportErr.message);
       }
     }
 
@@ -218,9 +281,10 @@ export async function POST(request) {
       {
         success: true,
         reference: referenceNumber,
+        projectReference,
         productSku: rfqData.product_sku,
         productName: rfqData.product_name,
-        message: 'Your commercial quotation draft has been securely recorded. Our Mumbai manufacturing desk will review specifications and follow up with counter-sampling guidance.',
+        message: 'Your commercial quotation draft and Manufacturing Passport have been securely recorded. Our Mumbai manufacturing desk will review specifications and follow up with counter-sampling guidance.',
       },
       { status: 200 }
     );

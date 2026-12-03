@@ -97,34 +97,37 @@ export function MasterProductGallery() {
 
                   {/* Card Content & Action Row */}
                   <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between space-y-3">
-                    {/* Short Product Name */}
-                    <div>
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#8C6F34] block truncate">
+                        {product.categoryName}
+                      </span>
                       <Link
                         href={`/products/${product.slug}`}
-                        className="text-sm sm:text-[15px] font-serif font-normal text-[#10352C] group-hover:text-[#C5A059] transition-colors duration-300 leading-snug line-clamp-1 block"
+                        className="text-sm sm:text-[15px] font-serif font-normal text-[#10352C] group-hover:text-[#C5A059] transition-colors duration-300 leading-snug line-clamp-2 block"
                         title={shortName}
                       >
                         {shortName}
                       </Link>
+                      <p className="text-xs text-[#5A5D64] line-clamp-2 leading-relaxed">
+                        {product.shortDescription}
+                      </p>
                     </div>
 
-                    {/* Minimal Action Row: Details link + Quote Icon */}
-                    <div className="pt-2.5 border-t border-[#EAE5DE] flex items-center justify-between gap-2">
+                    {/* Action Row: View Specifications + Request a Quote */}
+                    <div className="pt-2.5 border-t border-[#EAE5DE] flex flex-col gap-2">
                       <Link
                         href={`/products/${product.slug}`}
-                        className="text-[11px] font-mono uppercase tracking-wider text-[#4A4D53] hover:text-[#10352C] transition-colors font-medium flex items-center gap-1.5 group/details luxury-link-underline"
+                        className="text-[11px] font-mono uppercase tracking-wider text-[#0A261D] hover:text-[#8C6F34] transition-colors font-semibold flex items-center justify-between py-1"
                       >
-                        <span>Details</span>
-                        <ArrowRight className="w-3 h-3 text-[#C5A059] group-hover/details:translate-x-1 transition-transform duration-300 ease-[var(--ease-luxury)]" />
+                        <span>View Specifications</span>
+                        <ArrowRight className="w-3 h-3 text-[#C5A059]" aria-hidden="true" />
                       </Link>
 
                       <Link
                         href={`/contact?sku=${product.sku}&product=${encodeURIComponent(shortName)}#rfq`}
-                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FAF8F5] border border-[#E8DED0] hover:bg-[#10352C] hover:border-[#10352C] hover:text-white text-[#10352C] flex items-center justify-center transition-all duration-300 ease-[var(--ease-luxury)] shadow-2xs hover:shadow-xs active:scale-95 group/btn shrink-0"
-                        title={`Request Bulk Quote for ${product.sku}`}
-                        aria-label={`Request Bulk Quote for ${product.sku}`}
+                        className="w-full py-2 px-3 rounded-xs bg-[#0A261D] hover:bg-[#164E3D] text-[#FBF9F5] text-[11px] font-mono uppercase tracking-wider text-center transition-colors"
                       >
-                        <ShoppingBag className="w-3.5 h-3.5 group-hover/btn:scale-108 transition-transform duration-300" />
+                        Request a Quote
                       </Link>
                     </div>
                   </div>
