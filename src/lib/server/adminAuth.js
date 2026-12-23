@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
+import { NextResponse } from 'next/server';
 import { getSupabaseServiceClient } from '@/lib/server/supabase';
 import { extractClientIp, hashClientIdentifier } from '@/lib/server/rateLimiter';
 
@@ -165,4 +166,43 @@ export async function logAdminAuditEvent({
   } catch (err) {
     console.warn('[AUDIT_LOG_WARN]', err.message);
   }
+}
+
+/**
+ * Enforce server-side authentication and least-privilege RBAC.
+ * Never trusts role values supplied by the client.
+ * Returns HTTP 401 if unauthenticated, HTTP 403 if role is not permitted.
+ */
+export async function requireAdminRole(allowedRoles = ['super_admin', 'admin', 'operations'], request = null) {
+  const admin = await getAuthenticatedAdmin();
+  if (!admin) {
+    return {
+      admin: null,
+      errorResponse: NextResponse.json(
+        { success: false, error: 'Unauthorized. Please sign in.' },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const normalizedRole = String(admin.role || '').toLowerCase();
+  if (!allowedRoles.includes(normalizedRole)) {
+    await logAdminAuditEvent({
+      adminId: admin.id,
+      adminEmail: admin.email,
+      action: 'FORBIDDEN_ROLE_ACCESS',
+      resourceType: 'rbac_guard',
+      details: { role: normalizedRole, requiredRoles: allowedRoles },
+      request,
+    });
+    return {
+      admin: null,
+      errorResponse: NextResponse.json(
+        { success: false, error: 'Forbidden. Insufficient administrative permissions.' },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { admin, errorResponse: null };
 }

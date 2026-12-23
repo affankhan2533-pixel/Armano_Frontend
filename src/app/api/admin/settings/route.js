@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
-  getAuthenticatedAdmin,
+  requireAdminRole,
   logAdminAuditEvent,
   verifySameOrigin,
 } from '@/lib/server/adminAuth';
@@ -21,11 +21,9 @@ const DEFAULT_SETTINGS = {
   notifications_enabled: false,
 };
 
-export async function GET() {
-  const admin = await getAuthenticatedAdmin();
-  if (!admin) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-  }
+export async function GET(request) {
+  const { errorResponse } = await requireAdminRole(['super_admin'], request);
+  if (errorResponse) return errorResponse;
 
   const supabase = getSupabaseServiceClient();
   if (!supabase) {
@@ -49,10 +47,8 @@ export async function PUT(request) {
     return NextResponse.json({ success: false, error: 'Invalid origin' }, { status: 403 });
   }
 
-  const admin = await getAuthenticatedAdmin();
-  if (!admin) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-  }
+  const { admin, errorResponse } = await requireAdminRole(['super_admin'], request);
+  if (errorResponse) return errorResponse;
 
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') {

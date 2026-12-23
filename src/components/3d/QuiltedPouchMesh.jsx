@@ -3,123 +3,23 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { getFabricMicroTexture } from './proceduralTextures';
 
-/**
- * Procedural Luxury Textile Micro-Texture Generator
- * Synthesizes a high-definition tactile bump map simulating:
- * - Fine-grain diagonal twill weave
- * - Organic soft-goods micro-creases
- * - Tactile fiber stippling
- * - Recessed stitching thread indentations along the 5x4 grid
- * Uses pure in-memory DataTexture to avoid canvas DOM fingerprint blocking (Brave Shields safe)
- */
-function createFabricMicroTexture() {
-  try {
-    const size = 256;
-    const data = new Uint8Array(size * size * 4);
-    const cols = 5;
-    const rows = 4;
+let cachedQuiltedGeometries = null;
 
-    for (let y = 0; y < size; y++) {
-      const v = y / size;
-      for (let x = 0; x < size; x++) {
-        const u = x / size;
-        const idx = (y * size + x) * 4;
+function getQuiltedPouchGeometries() {
+  if (cachedQuiltedGeometries) return cachedQuiltedGeometries;
 
-        // 1. Diagonal twill weave (ultra-fine textile cross-hatch)
-        const twill = Math.sin((x + y) * 1.8) * Math.cos((x - y) * 1.8) * 6.5;
-
-        // 2. High-frequency tactile fiber stippling
-        const stipple = (Math.sin(x * 3.4) + Math.cos(y * 3.4)) * 3.0;
-
-        // 3. Organic soft-goods micro-creases
-        const crease1 = Math.sin((x * 0.35 + y * 0.15) * 0.12) * 5.0;
-        const crease2 = Math.cos((x * 0.15 - y * 0.45) * 0.1) * 4.5;
-
-        // 4. Seam stitch thread depressions along 5x4 grid
-        const cellU = (u * cols) % 1;
-        const cellV = (v * rows) % 1;
-        const distU = Math.min(cellU, 1 - cellU);
-        const distV = Math.min(cellV, 1 - cellV);
-        const seamDist = Math.min(distU, distV);
-
-        let stitchImpression = 0;
-        if (seamDist < 0.024) {
-          // Recessed trench along the seam line
-          const trench = (1 - seamDist / 0.024) * 18.0;
-          // Periodic needle stitch punctuation dashes
-          const stitchFreq = (distU < distV ? y : x) * 0.18;
-          const stitchPunctuation = Math.sin(stitchFreq * Math.PI * 2) > 0 ? 6.0 : -6.0;
-          stitchImpression = -trench + stitchPunctuation;
-        }
-
-        const noise = (Math.random() - 0.5) * 7.0;
-
-        const val = Math.min(
-          255,
-          Math.max(0, 128 + twill + stipple + crease1 + crease2 + stitchImpression + noise)
-        );
-
-        data[idx] = val;
-        data[idx + 1] = val;
-        data[idx + 2] = val;
-        data[idx + 3] = 255;
-      }
-    }
-
-    const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(6, 4);
-    texture.needsUpdate = true;
-    return texture;
-  } catch (err) {
-    console.warn('Procedural textile texture unavailable, falling back:', err?.message || err);
-    return null;
-  }
-}
-
-/**
- * Realistic 3D Quilted Cosmetic Pouch Mesh (V7.2.1 Refined Model)
- * Directly referenced from authentic ARMANO Master SKU AR-009 photograph:
- * - Natural soft standing trapezoidal wedge: wider sturdy base (2.48) tapering smoothly to top crest (2.24).
- * - Gentle central crest sag with soft rounded shoulder corners.
- * - 5x4 pillowed quilted cushions with realistic down-filled loft, stitch trenches, and radiating corner tension.
- * - Continuous perimeter piping welts framing front and back panels.
- * - Structured side gussets with natural organic thickness and subtle top-pinch taper.
- * - Three-quarter resting viewing angle clearly showcasing front panel, side gusset, body thickness, and base.
- * - Authentic left-anchored champagne gold zipper slider and slotted rectangular puller tab.
- * - Tactile satin-matte PBR material with soft-touch sheen.
- */
-export function QuiltedPouchMesh({
-  theme = null,
-  color = '#F6F1EA',
-  roughness = 0.54,
-  metalness = 0.01,
-  clearcoat = 0.06,
-  clearcoatRoughness = 0.50,
-  sheen = 0.82,
-  sheenColor = '#FFFFFF',
-  prefersReducedMotion = false,
-}) {
-  const groupRef = useRef(null);
-  const pullTabRef = useRef(null);
-
-  // Generate procedural fabric bump texture once
-  const fabricTexture = useMemo(() => createFabricMicroTexture(), []);
-
-  // Compute all pouch geometries based on authentic AR-009 physical proportions
-  const geometries = useMemo(() => {
-    const baseWidth = 2.48;
-    const topWidth = 2.24;
-    const height = 1.58;
-    const bottomDepth = 0.88; // Standing base thickness
-    const topDepth = 0.22; // Slender zipper crest thickness
-    const cols = 5;
-    const rows = 4;
-    const segX = 84;
-    const segY = 64;
-    const colsCount = segX + 1;
+  const baseWidth = 2.48;
+  const topWidth = 2.24;
+  const height = 1.58;
+  const bottomDepth = 0.88; // Standing base thickness
+  const topDepth = 0.22; // Slender zipper crest thickness
+  const cols = 5;
+  const rows = 4;
+  const segX = 48;
+  const segY = 36;
+  const colsCount = segX + 1;
 
     // Width as a function of vertical height (natural cosmetic pouch trapezoid taper)
     function getWidthAtV(v) {
@@ -391,7 +291,7 @@ export function QuiltedPouchMesh({
     });
     pullerGeo.center();
 
-    return {
+    cachedQuiltedGeometries = {
       frontGeo,
       backGeo,
       frontPipingGeo,
@@ -402,12 +302,78 @@ export function QuiltedPouchMesh({
       sliderY,
       pullerGeo,
     };
-  }, []);
+    return cachedQuiltedGeometries;
+}
 
-  // Idle floating and gentle organic breathing
-  useFrame((state) => {
+export function QuiltedPouchMesh({
+  theme = null,
+  color = '#F6F1EA',
+  roughness = 0.54,
+  metalness = 0.01,
+  clearcoat = 0.06,
+  clearcoatRoughness = 0.50,
+  sheen = 0.82,
+  sheenColor = '#FFFFFF',
+  prefersReducedMotion = false,
+  onReady = null,
+}) {
+  const groupRef = useRef(null);
+  const pullTabRef = useRef(null);
+  const hasSignaledReadyRef = useRef(false);
+  const fabricTexture = useMemo(() => getFabricMicroTexture(), []);
+  const geometries = getQuiltedPouchGeometries();
+
+  const elapsedRef = useRef(0);
+  const frontMatRef = useRef(null);
+  const backMatRef = useRef(null);
+  const pipingFrontMatRef = useRef(null);
+  const pipingBackMatRef = useRef(null);
+  const gussetMatRef = useRef(null);
+  const targetColorObj = useMemo(() => new THREE.Color(), []);
+  const targetSheenObj = useMemo(() => new THREE.Color(), []);
+
+  const fallbackSheenBySlide = {
+    'ar-009-lime': '#B8E068',
+    'ar-002-vanity': '#F5EDE0',
+    'ar-005-barrel': '#F9D6DC',
+    'ar-004-dome': '#C93B47',
+    'ar-001-boxy': '#FFFFFF',
+  };
+  const activeColor = theme?.colorHex ?? color;
+  const activeRoughness = Math.max(0.50, theme?.pouchRoughness ?? roughness);
+  const activeMetalness = theme?.pouchMetalness ?? metalness;
+  const activeClearcoat = Math.min(0.08, theme?.pouchClearcoat ?? clearcoat);
+  const activeClearcoatRoughness = theme?.pouchClearcoatRoughness ?? clearcoatRoughness;
+  const activeSheen = Math.max(0.75, theme?.pouchSheen ?? sheen);
+  const activeSheenColor = theme?.pouchSheenColor ?? fallbackSheenBySlide[theme?.id] ?? sheenColor;
+
+  // Idle floating + smooth material colour lerping across slides without recreating geometry
+  useFrame((_, delta) => {
+    if (!hasSignaledReadyRef.current) {
+      hasSignaledReadyRef.current = true;
+      onReady?.();
+    }
+
+    const damp = prefersReducedMotion ? 1 : Math.min(1, delta * 5.5);
+    targetColorObj.set(activeColor);
+    targetSheenObj.set(activeSheenColor);
+
+    const mats = [
+      frontMatRef.current,
+      backMatRef.current,
+      pipingFrontMatRef.current,
+      pipingBackMatRef.current,
+      gussetMatRef.current,
+    ];
+    for (const mat of mats) {
+      if (!mat) continue;
+      mat.color.lerp(targetColorObj, damp);
+      if (mat.sheenColor) mat.sheenColor.lerp(targetSheenObj, damp);
+    }
+
     if (prefersReducedMotion || !groupRef.current) return;
-    const t = state.clock.getElapsedTime();
+    elapsedRef.current += delta;
+    const t = elapsedRef.current;
 
     groupRef.current.position.y = Math.sin(t * 0.65) * 0.020;
     groupRef.current.rotation.z = Math.sin(t * 0.32) * 0.006;
@@ -419,31 +385,23 @@ export function QuiltedPouchMesh({
     }
   });
 
-  const activeColor = theme ? theme.colorHex : color;
-  const activeRoughness = theme ? Math.max(0.50, theme.pouchRoughness) : roughness;
-  const activeMetalness = theme ? theme.pouchMetalness : metalness;
-  const activeClearcoat = theme ? Math.min(0.08, theme.pouchClearcoat) : clearcoat;
-  const activeClearcoatRoughness = theme ? theme.pouchClearcoatRoughness : clearcoatRoughness;
-  const activeSheen = theme ? Math.max(0.75, theme.pouchSheen) : sheen;
-  const activeSheenColor = theme ? theme.pouchSheenColor : sheenColor;
-
   return (
     <group
       ref={groupRef}
       position={[0, 0.02, 0]}
       rotation={[0.06, -0.50, 0]} /* Refined Three-Quarter Viewing Angle (~29 degrees) */
       scale={0.92}
+      dispose={null}
     >
       {/* 1. Front Quilted Panel */}
       <mesh geometry={geometries.frontGeo} castShadow receiveShadow>
         <meshPhysicalMaterial
-          color={activeColor}
+          ref={frontMatRef}
           roughness={activeRoughness}
           metalness={activeMetalness}
           clearcoat={activeClearcoat}
           clearcoatRoughness={activeClearcoatRoughness}
           sheen={activeSheen}
-          sheenColor={new THREE.Color(activeSheenColor)}
           bumpMap={fabricTexture}
           bumpScale={0.014} /* Visible tactile textile grain */
         />
@@ -452,13 +410,12 @@ export function QuiltedPouchMesh({
       {/* 2. Back Quilted Panel */}
       <mesh geometry={geometries.backGeo} castShadow receiveShadow>
         <meshPhysicalMaterial
-          color={activeColor}
+          ref={backMatRef}
           roughness={activeRoughness}
           metalness={activeMetalness}
           clearcoat={activeClearcoat}
           clearcoatRoughness={activeClearcoatRoughness}
           sheen={activeSheen}
-          sheenColor={new THREE.Color(activeSheenColor)}
           bumpMap={fabricTexture}
           bumpScale={0.014}
         />
@@ -467,38 +424,35 @@ export function QuiltedPouchMesh({
       {/* 3. Tailored Perimeter Piping Welts (Front & Back) */}
       <mesh geometry={geometries.frontPipingGeo} castShadow>
         <meshPhysicalMaterial
-          color={activeColor}
+          ref={pipingFrontMatRef}
           roughness={Math.max(0.38, activeRoughness - 0.06)}
           metalness={activeMetalness}
           clearcoat={activeClearcoat + 0.02}
           clearcoatRoughness={activeClearcoatRoughness}
           sheen={activeSheen}
-          sheenColor={new THREE.Color(activeSheenColor)}
         />
       </mesh>
 
       <mesh geometry={geometries.backPipingGeo} castShadow>
         <meshPhysicalMaterial
-          color={activeColor}
+          ref={pipingBackMatRef}
           roughness={Math.max(0.38, activeRoughness - 0.06)}
           metalness={activeMetalness}
           clearcoat={activeClearcoat + 0.02}
           clearcoatRoughness={activeClearcoatRoughness}
           sheen={activeSheen}
-          sheenColor={new THREE.Color(activeSheenColor)}
         />
       </mesh>
 
       {/* 4. Structured Wrap-Around Side Gusset & Standing Base */}
       <mesh geometry={geometries.gussetGeo} castShadow receiveShadow>
         <meshPhysicalMaterial
-          color={activeColor}
+          ref={gussetMatRef}
           roughness={Math.min(1, activeRoughness + 0.04)}
           metalness={activeMetalness}
           clearcoat={activeClearcoat}
           clearcoatRoughness={activeClearcoatRoughness}
           sheen={activeSheen}
-          sheenColor={new THREE.Color(activeSheenColor)}
           bumpMap={fabricTexture}
           bumpScale={0.010}
         />

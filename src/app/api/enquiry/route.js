@@ -4,7 +4,8 @@ import { validateRfqPayload } from '@/lib/server/validation';
 import { checkRfqRateLimit, extractClientIp } from '@/lib/server/rateLimiter';
 import { verifyTurnstileToken } from '@/lib/server/turnstile';
 import { getSupabaseServiceClient } from '@/lib/server/supabase';
-import { sendRfqNotificationEmail } from '@/lib/server/email';
+import { sendRfqNotificationEmail, sendBuyerAcknowledgementEmail } from '@/lib/server/email';
+import { resolveProductContext, buildSmartLeadDrafts } from '@/lib/server/smartLead';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -137,6 +138,12 @@ export async function POST(request) {
     const rfqData = validation.data;
     const referenceNumber = generateReferenceNumber();
     const projectReference = referenceNumber.replace('RFQ-', 'AR-PRJ-');
+    const { productUrl, productImage } = resolveProductContext(rfqData.product_sku);
+    const { emailBody, whatsappDraft } = buildSmartLeadDrafts(
+      rfqData,
+      referenceNumber,
+      projectReference
+    );
 
     // 7. Supabase Database Persistence (rfq_enquiries + ARMANO Manufacturing Passport + consent_records)
     const supabase = getSupabaseServiceClient();
@@ -221,10 +228,15 @@ export async function POST(request) {
           sample_approval_status: 'pending',
           quotation_status: 'pending',
           enquiry_status: 'new',
+          whatsapp_consent: Boolean(rfqData.whatsapp_consent),
+          product_url: productUrl,
+          product_image: productImage,
+          email_draft: emailBody,
+          whatsapp_draft: whatsappDraft,
           revision_history: [
             {
               timestamp: new Date().toISOString(),
-              event: 'Enquiry & Manufacturing Passport created via ARMANO Manufacturing Desk',
+              event: 'Enquiry & Smart Lead Manufacturing Passport created via ARMANO Manufacturing Desk',
               actor: 'Buyer Submission',
             },
           ],
@@ -249,15 +261,29 @@ export async function POST(request) {
                 },
               ]
             : []),
+          ...(rfqData.whatsapp_consent
+            ? [
+                {
+                  consent_type: 'rfq_whatsapp',
+                  essential_accepted: true,
+                  analytics_accepted: false,
+                  policy_version: rfqData.privacy_policy_version,
+                  subject_reference: projectReference,
+                },
+              ]
+            : []),
         ]);
       } catch (passportErr) {
         console.warn('[PASSPORT_WARN] Secondary passport/consent insert skipped:', passportErr.message);
       }
     }
 
-    // 8. Transactional Outbound Email Dispatch
+    // 8. Transactional Outbound Email Dispatch (Admin Notification + Buyer Acknowledgement)
     // Critical Rule: A database-confirmed enquiry is NEVER failed merely because email fails.
-    const emailResult = await sendRfqNotificationEmail(rfqData, referenceNumber);
+    const [emailResult, buyerEmailResult] = await Promise.all([
+      sendRfqNotificationEmail(rfqData, referenceNumber),
+      sendBuyerAcknowledgementEmail(rfqData, referenceNumber, projectReference),
+    ]);
 
     // Update email status in database if client is available
     if (supabase) {
@@ -273,7 +299,7 @@ export async function POST(request) {
 
     // 9. Minimal Safe Server Audit Log (Zero PII logged)
     console.warn(
-      `[RFQ_AUDIT] Reference: ${referenceNumber} | SKU: ${rfqData.product_sku} | EmailStatus: ${emailResult.status} | Timestamp: ${rfqData.privacy_consent_at}`
+      `[RFQ_AUDIT] Reference: ${referenceNumber} | SKU: ${rfqData.product_sku} | AdminEmail: ${emailResult.status} | BuyerEmail: ${buyerEmailResult.status} | Timestamp: ${rfqData.privacy_consent_at}`
     );
 
     // 10. Return Genuine Success Response

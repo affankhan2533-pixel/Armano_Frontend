@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
-  getAuthenticatedAdmin,
+  requireAdminRole,
   logAdminAuditEvent,
   verifySameOrigin,
 } from '@/lib/server/adminAuth';
@@ -15,10 +15,8 @@ export async function PATCH(request, { params }) {
     return NextResponse.json({ success: false, error: 'Invalid origin' }, { status: 403 });
   }
 
-  const admin = await getAuthenticatedAdmin();
-  if (!admin) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-  }
+  const { admin, errorResponse } = await requireAdminRole(['super_admin', 'admin'], request);
+  if (errorResponse) return errorResponse;
 
   const { id } = await params;
   const body = await request.json().catch(() => null);

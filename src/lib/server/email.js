@@ -229,3 +229,116 @@ Direct Mumbai Manufacturing Desk
     };
   }
 }
+
+/**
+ * Dispatch automatic acknowledgement receipt to the buyer after RFQ persistence.
+ * Respects identical Resend domain & ENABLE_PRODUCTION_EMAIL safety gates.
+ */
+export async function sendBuyerAcknowledgementEmail(rfqData, referenceNumber, projectReference) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const fromEmail = process.env.RFQ_FROM_EMAIL;
+  const isProductionEnabled = process.env.ENABLE_PRODUCTION_EMAIL === 'true';
+
+  if (!apiKey || !fromEmail || fromEmail.trim() === '' || !isProductionEnabled) {
+    return {
+      status: 'disabled',
+      reason: 'Outbound email disabled until RESEND_API_KEY, RFQ_FROM_EMAIL, and ENABLE_PRODUCTION_EMAIL=true are configured.',
+    };
+  }
+
+  if (!rfqData?.business_email) {
+    return { status: 'disabled', reason: 'Missing buyer email.' };
+  }
+
+  const resend = new Resend(apiKey);
+  const subject = `ARMANO Quotation Brief Received (${projectReference || referenceNumber})`;
+
+  const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background:#FBF9F5; color:#121316; padding:24px;">
+  <div style="max-width:600px; margin:0 auto; background:#FFFFFF; border:1px solid #E8D5B5; border-radius:4px; overflow:hidden;">
+    <div style="background:#0A261D; padding:24px 28px; color:#FBF9F5;">
+      <div style="font-family:monospace; font-size:11px; color:#C5A059; letter-spacing:0.15em; text-transform:uppercase;">ARMANO — From Concept to Collection</div>
+      <h1 style="margin:8px 0 0 0; font-size:22px; font-weight:normal;">Manufacturing Brief Recorded</h1>
+    </div>
+    <div style="padding:28px; font-size:14px; line-height:1.6; color:#4A4D53;">
+      <p style="margin-top:0;">Dear ${escapeHtml(rfqData.contact_person)},</p>
+      <p>Thank you for submitting your B2B manufacturing enquiry for <strong>${escapeHtml(rfqData.company_name)}</strong>. Our Mumbai atelier has logged your specifications for review.</p>
+      <div style="background:#F3EFE6; border:1px solid #E8D5B5; padding:16px; border-radius:4px; margin:18px 0; font-size:13px;">
+        <div><strong>Enquiry Reference:</strong> ${escapeHtml(referenceNumber)}</div>
+        ${projectReference ? `<div><strong>Manufacturing Passport:</strong> ${escapeHtml(projectReference)}</div>` : ''}
+        <div><strong>Target Product:</strong> ${escapeHtml(rfqData.product_sku)} — ${escapeHtml(rfqData.product_name)}</div>
+      </div>
+      <p>Our team will follow up with counter-sampling timelines and commercial quotation guidance. For urgent factory-desk assistance, call <strong>+91 8591897469</strong>.</p>
+      <p style="margin-bottom:0;">Warm regards,<br><strong>ARMANO Manufacturing Desk</strong><br>Sion-Dharavi, Mumbai</p>
+    </div>
+  </div>
+</body>
+</html>`.trim();
+
+  try {
+    const { data, error } = await resend.emails.send({
+      from: fromEmail,
+      to: [rfqData.business_email],
+      subject,
+      html: htmlContent,
+      text: `Dear ${rfqData.contact_person},\n\nThank you for contacting ARMANO regarding ${rfqData.product_sku} (${rfqData.product_name}).\nEnquiry Reference: ${referenceNumber}\nPassport: ${projectReference || referenceNumber}\n\nOur Mumbai manufacturing desk will review your brief and follow up shortly.\n\nWarm regards,\nARMANO Manufacturing Desk (+91 8591897469)`,
+    });
+    if (error) return { status: 'failed', reason: error.message };
+    return { status: 'sent', messageId: data?.id };
+  } catch (err) {
+    return { status: 'failed', reason: err.message };
+  }
+}
+
+/**
+ * Dispatch an admin-reviewed Smart Lead email from /admin.
+ */
+export async function sendCustomAdminEmail({ to, subject, bodyText, referenceNumber }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const fromEmail = process.env.RFQ_FROM_EMAIL;
+  const isProductionEnabled = process.env.ENABLE_PRODUCTION_EMAIL === 'true';
+
+  if (!apiKey || !fromEmail || fromEmail.trim() === '' || !isProductionEnabled) {
+    return {
+      status: 'blocked',
+      reason: 'Production email sending is disabled. Verify domain in Resend and set RESEND_API_KEY, RFQ_FROM_EMAIL, and ENABLE_PRODUCTION_EMAIL=true.',
+    };
+  }
+
+  const resend = new Resend(apiKey);
+  const safeHtmlBody = escapeHtml(bodyText).replace(/\n/g, '<br>');
+
+  const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background:#FBF9F5; color:#121316; padding:24px;">
+  <div style="max-width:600px; margin:0 auto; background:#FFFFFF; border:1px solid #E8D5B5; border-radius:4px; overflow:hidden;">
+    <div style="background:#0A261D; padding:20px 28px; color:#FBF9F5;">
+      <div style="font-family:monospace; font-size:11px; color:#C5A059; letter-spacing:0.15em; text-transform:uppercase;">ARMANO • ${escapeHtml(referenceNumber || 'Manufacturing Desk')}</div>
+    </div>
+    <div style="padding:28px; font-size:14px; line-height:1.65; color:#242424;">
+      ${safeHtmlBody}
+    </div>
+  </div>
+</body>
+</html>`.trim();
+
+  try {
+    const { data, error } = await resend.emails.send({
+      from: fromEmail,
+      to: [to],
+      replyTo: process.env.RFQ_RECIPIENT_EMAIL || fromEmail,
+      subject,
+      html: htmlContent,
+      text: bodyText,
+    });
+    if (error) return { status: 'failed', reason: error.message };
+    return { status: 'sent', messageId: data?.id };
+  } catch (err) {
+    return { status: 'failed', reason: err.message };
+  }
+}

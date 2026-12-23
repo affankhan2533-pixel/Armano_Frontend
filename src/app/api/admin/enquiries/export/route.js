@@ -1,29 +1,27 @@
 import { NextResponse } from 'next/server';
-import { getAuthenticatedAdmin, logAdminAuditEvent } from '@/lib/server/adminAuth';
+import { requireAdminRole, logAdminAuditEvent } from '@/lib/server/adminAuth';
 import { getSupabaseServiceClient } from '@/lib/server/supabase';
+import { sanitizeCsvCell } from '@/lib/server/csv';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-function csvCell(val) {
-  const str = String(val ?? '').replace(/"/g, '""');
-  return `"${str}"`;
-}
-
 export async function GET(request) {
-  const admin = await getAuthenticatedAdmin();
-  if (!admin) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-  }
+  // Strictly restricted to super_admin only (bulk customer CSV export)
+  const { admin, errorResponse } = await requireAdminRole(['super_admin'], request);
+  if (errorResponse) return errorResponse;
 
   const supabase = getSupabaseServiceClient();
   if (!supabase) {
     return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
   }
 
+  // Select only authorized commercial export columns (exclude internal UUIDs, revision history, spec URLs)
   const { data, error } = await supabase
     .from('manufacturing_projects')
-    .select('*')
+    .select(
+      'project_reference, created_at, company_name, contact_person, business_email, phone_number, division, product_sku, product_name, estimated_quantity, enquiry_status, sample_approval_status, quotation_status, assigned_admin_name'
+    )
     .order('created_at', { ascending: false })
     .limit(1000);
 
@@ -49,7 +47,7 @@ export async function GET(request) {
   ];
 
   const lines = [
-    headers.map(csvCell).join(','),
+    headers.map(sanitizeCsvCell).join(','),
     ...(data || []).map((row) =>
       [
         row.project_reference,
@@ -67,7 +65,7 @@ export async function GET(request) {
         row.quotation_status,
         row.assigned_admin_name || '',
       ]
-        .map(csvCell)
+        .map(sanitizeCsvCell)
         .join(',')
     ),
   ];

@@ -8,6 +8,7 @@ import { SelectField } from '@/components/forms/SelectField';
 import { TextareaField } from '@/components/forms/TextareaField';
 import { Button } from '@/components/ui/Button';
 import { products } from '@/data/products';
+import { trackConsentGatedEvent } from '@/lib/analytics/trackEvent';
 import {
   CheckCircle2,
   FileText,
@@ -103,6 +104,7 @@ export function RFQForm() {
   const [notes, setNotes] = useState('');
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [honeypot, setHoneypot] = useState('');
 
   // Lifecycle States
@@ -237,6 +239,11 @@ export function RFQForm() {
         return;
       }
       setFieldErrors({});
+      trackConsentGatedEvent({
+        event_type: 'rfq_started',
+        path: '/contact',
+        product_sku: selectedSku || null,
+      });
       setStep(2);
     } else if (step === 2) {
       const errs = validateStage2();
@@ -280,6 +287,7 @@ export function RFQForm() {
       customisation_requirements: notes.trim() || null,
       privacy_consent: privacyConsent,
       marketing_consent: marketingConsent,
+      whatsapp_consent: whatsappConsent,
       website: honeypot,
       turnstile_token: turnstileToken || 'TEST_PASS_TOKEN',
     };
@@ -315,6 +323,11 @@ export function RFQForm() {
 
       setStatus('success');
       setSubmissionResult(result);
+      trackConsentGatedEvent({
+        event_type: 'rfq_submitted',
+        path: '/contact',
+        product_sku: result.productSku || selectedSku || null,
+      });
     } catch {
       setStatus('error');
       setGeneralError(
@@ -372,10 +385,23 @@ export function RFQForm() {
               setNotes('');
               setPrivacyConsent(false);
               setMarketingConsent(false);
+              setWhatsappConsent(false);
             }}
           >
             Submit Another Brief
           </Button>
+          {whatsappConsent && (
+            <a
+              href={`https://wa.me/918591897469?text=${encodeURIComponent(
+                `Hello ARMANO, I just submitted ${submissionResult.projectReference || submissionResult.reference} for ${submissionResult.productSku} (${companyName}).`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 text-xs font-mono bg-[#0A261D] text-[#FBF9F5] hover:bg-[#164E3D] px-4 py-2.5 rounded-sm"
+            >
+              <span>Continue on WhatsApp</span>
+            </a>
+          )}
           <a
             href="tel:+918591897469"
             className="inline-flex items-center gap-2 text-xs font-mono text-[#0A261D] hover:text-[#8C6F34] px-4 py-2.5 border border-[#E8D5B5] rounded-sm"
@@ -721,6 +747,18 @@ export function RFQForm() {
                 {fieldErrors.privacy_consent}
               </p>
             )}
+
+            <label className="flex items-start gap-3 cursor-pointer text-xs text-[#5A5D64]">
+              <input
+                type="checkbox"
+                checked={whatsappConsent}
+                onChange={(e) => setWhatsappConsent(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-[#0A261D] rounded-xs shrink-0"
+              />
+              <span className="leading-relaxed">
+                Optional: I consent to ARMANO contacting me on WhatsApp regarding this manufacturing brief and sampling updates.
+              </span>
+            </label>
 
             <label className="flex items-start gap-3 cursor-pointer text-xs text-[#5A5D64]">
               <input

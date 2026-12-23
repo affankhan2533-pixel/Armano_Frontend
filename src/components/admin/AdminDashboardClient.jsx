@@ -16,6 +16,9 @@ import {
   AlertCircle,
   Loader2,
   X,
+  Mail,
+  MessageSquare,
+  ExternalLink,
 } from 'lucide-react';
 
 const STATUS_OPTIONS = [
@@ -55,6 +58,14 @@ export function AdminDashboardClient({ initialAdmin }) {
   const [passportNotes, setPassportNotes] = useState([]);
   const [newNote, setNewNote] = useState('');
   const [savingPassport, setSavingPassport] = useState(false);
+
+  // Smart Lead Communication States
+  const [commLogs, setCommLogs] = useState([]);
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailDraft, setEmailDraft] = useState('');
+  const [whatsappDraft, setWhatsappDraft] = useState('');
+  const [commFeedback, setCommFeedback] = useState('');
+  const [sendingChannel, setSendingChannel] = useState('');
 
   // Products State
   const [dbProducts, setDbProducts] = useState([]);
@@ -156,11 +167,61 @@ export function AdminDashboardClient({ initialAdmin }) {
 
   const openPassport = async (item) => {
     setSelectedPassport(item);
-    const res = await fetch(`/api/admin/enquiries/${item.id}`);
-    const data = await res.json();
+    setCommLogs([]);
+    setCommFeedback('');
+    setEmailSubject(`ARMANO Manufacturing Brief ${item.project_reference} — ${item.product_sku} (${item.company_name})`);
+    setEmailDraft(item.email_draft || '');
+    setWhatsappDraft(item.whatsapp_draft || '');
+
+    const [detailRes, commRes] = await Promise.all([
+      fetch(`/api/admin/enquiries/${item.id}`),
+      fetch(`/api/admin/enquiries/${item.id}/communicate`),
+    ]);
+    const data = await detailRes.json();
     if (data.success) {
       setSelectedPassport(data.project);
       setPassportNotes(data.notes || []);
+      setEmailDraft(data.project.email_draft || '');
+      setWhatsappDraft(data.project.whatsapp_draft || '');
+    }
+    const commData = await commRes.json().catch(() => null);
+    if (commData?.success) {
+      setCommLogs(commData.logs || []);
+    }
+  };
+
+  const handleSendSmartLead = async (channel) => {
+    if (!selectedPassport || sendingChannel) return;
+    setCommFeedback('');
+    setSendingChannel(channel);
+    const idempotencyKey = `${selectedPassport.id}-${channel}-${Date.now()}`;
+    try {
+      const res = await fetch(`/api/admin/enquiries/${selectedPassport.id}/communicate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel,
+          subject: emailSubject,
+          message_body: channel === 'email' ? emailDraft : whatsappDraft,
+          idempotency_key: idempotencyKey,
+        }),
+      });
+      const data = await res.json();
+      if (data.log) {
+        setCommLogs((prev) => [data.log, ...prev]);
+      }
+      if (channel === 'whatsapp' && data.waMeUrl) {
+        window.open(data.waMeUrl, '_blank', 'noopener,noreferrer');
+        setCommFeedback('WhatsApp Click-to-Chat draft opened and logged.');
+      } else if (data.success) {
+        setCommFeedback('Email sent and logged successfully.');
+      } else {
+        setCommFeedback(data.reason || data.error || 'Message could not be dispatched.');
+      }
+    } catch {
+      setCommFeedback('Network error while dispatching message.');
+    } finally {
+      setSendingChannel('');
     }
   };
 
@@ -657,6 +718,37 @@ export function AdminDashboardClient({ initialAdmin }) {
               </button>
             </div>
 
+            {/* Linked Product Preview & Smart Lead Context */}
+            <div className="flex items-center gap-4 p-4 bg-[#FBF9F5] border border-[#E8D5B5] rounded-sm">
+              {selectedPassport.product_image && (
+                <img
+                  src={selectedPassport.product_image}
+                  alt={selectedPassport.product_name}
+                  className="w-16 h-16 object-contain bg-white border border-[#E8D5B5] rounded-xs p-1 shrink-0"
+                />
+              )}
+              <div className="flex-1 min-w-0 text-xs space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono font-bold text-[#0A261D]">{selectedPassport.product_sku}</span>
+                  <span className={`px-2 py-0.5 rounded-xs font-mono text-[10px] uppercase ${selectedPassport.whatsapp_consent ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-200 text-stone-700'}`}>
+                    {selectedPassport.whatsapp_consent ? 'WhatsApp Opt-In' : 'No WhatsApp Opt-In'}
+                  </span>
+                </div>
+                <div className="font-serif text-sm text-[#0A261D] truncate">{selectedPassport.product_name}</div>
+                {selectedPassport.product_url && (
+                  <a
+                    href={selectedPassport.product_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-mono text-[#8C6F34] hover:underline"
+                  >
+                    <span>View Product Page</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3 text-xs bg-[#FBF9F5] p-4 border border-[#E8D5B5] rounded-sm">
               <div><strong>SKU:</strong> {selectedPassport.product_sku}</div>
               <div><strong>Quantity:</strong> {selectedPassport.estimated_quantity}</div>
@@ -665,6 +757,77 @@ export function AdminDashboardClient({ initialAdmin }) {
               <div><strong>Branding:</strong> {selectedPassport.branding_requirements || '—'}</div>
               <div><strong>Dimensions:</strong> {selectedPassport.dimensions || '—'}</div>
               <div className="col-span-2"><strong>Notes:</strong> {selectedPassport.technical_requirements || 'None'}</div>
+            </div>
+
+            {/* Smart Lead Auto-Drafts & Send Controls */}
+            <div className="p-4 border border-[#C5A059]/50 bg-[#F3EFE6]/40 rounded-sm space-y-4 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-serif text-[#0A261D]">Smart Lead Follow-Up Drafts</h3>
+                {commFeedback && <span className="font-mono text-[11px] text-[#0A261D]">{commFeedback}</span>}
+              </div>
+
+              <div className="space-y-2">
+                <label className="block font-mono uppercase text-[10px] text-[#5A5D64]">Email Subject</label>
+                <input
+                  type="text"
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-sm text-xs"
+                />
+                <label className="block font-mono uppercase text-[10px] text-[#5A5D64]">Editable Email Draft</label>
+                <textarea
+                  rows={6}
+                  value={emailDraft}
+                  onChange={(e) => setEmailDraft(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-sm text-xs font-sans"
+                />
+                <button
+                  type="button"
+                  disabled={sendingChannel === 'email' || !emailDraft.trim()}
+                  onClick={() => handleSendSmartLead('email')}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-sm bg-[#0A261D] text-[#FBF9F5] font-mono uppercase text-[11px] cursor-pointer disabled:opacity-50"
+                >
+                  <Mail className="w-3.5 h-3.5 text-[#C5A059]" />
+                  <span>{sendingChannel === 'email' ? 'Sending...' : 'Send Email'}</span>
+                </button>
+              </div>
+
+              <div className="space-y-2 pt-3 border-t border-[#E8D5B5]">
+                <label className="block font-mono uppercase text-[10px] text-[#5A5D64]">Editable WhatsApp Draft</label>
+                <textarea
+                  rows={3}
+                  value={whatsappDraft}
+                  onChange={(e) => setWhatsappDraft(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-sm text-xs font-sans"
+                />
+                <button
+                  type="button"
+                  disabled={!selectedPassport.whatsapp_consent || sendingChannel === 'whatsapp' || !whatsappDraft.trim()}
+                  onClick={() => handleSendSmartLead('whatsapp')}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-sm border border-[#0A261D] bg-white text-[#0A261D] font-mono uppercase text-[11px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-[#8C6F34]" />
+                  <span>
+                    {selectedPassport.whatsapp_consent
+                      ? 'Open WhatsApp Draft (wa.me)'
+                      : 'WhatsApp Disabled (No Buyer Opt-In)'}
+                  </span>
+                </button>
+              </div>
+
+              {commLogs.length > 0 && (
+                <div className="pt-3 border-t border-[#E8D5B5] space-y-1.5">
+                  <span className="font-mono uppercase text-[10px] text-[#5A5D64] block">Communication History</span>
+                  {commLogs.map((cl) => (
+                    <div key={cl.id} className="p-2 bg-white border border-[#E8D5B5]/70 rounded-xs flex justify-between text-[11px]">
+                      <span>
+                        <strong className="uppercase font-mono">{cl.channel}</strong> ({cl.status}) • {cl.sent_by_admin_name || 'Admin'}
+                      </span>
+                      <span className="font-mono text-[#5A5D64]">{new Date(cl.created_at).toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Workflow Status Controls */}

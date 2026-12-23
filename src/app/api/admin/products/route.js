@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
-  getAuthenticatedAdmin,
+  requireAdminRole,
   logAdminAuditEvent,
   verifySameOrigin,
 } from '@/lib/server/adminAuth';
@@ -11,11 +11,9 @@ import { sanitizeString } from '@/lib/server/validation';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function GET() {
-  const admin = await getAuthenticatedAdmin();
-  if (!admin) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-  }
+export async function GET(request) {
+  const { errorResponse } = await requireAdminRole(['super_admin', 'admin'], request);
+  if (errorResponse) return errorResponse;
 
   const supabase = getSupabaseServiceClient();
   if (!supabase) {
@@ -44,10 +42,8 @@ export async function POST(request) {
     return NextResponse.json({ success: false, error: 'Invalid origin' }, { status: 403 });
   }
 
-  const admin = await getAuthenticatedAdmin();
-  if (!admin) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-  }
+  const { admin, errorResponse } = await requireAdminRole(['super_admin', 'admin'], request);
+  if (errorResponse) return errorResponse;
 
   const supabase = getSupabaseServiceClient();
   if (!supabase) {
