@@ -7,16 +7,22 @@ import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Pause, Play } from
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { HERO_SLIDES } from '@/data/heroSlides';
+import { MagneticButton } from '@/components/ui/MicroInteractions';
 
 const Hero3DSliderCanvas = dynamic(
   () => import('@/components/3d/Hero3DSliderCanvas'),
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-full flex items-center justify-center p-6">
-        <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#10352C]/70">
-          Loading 3D studio preview…
-        </span>
+      <div className="w-full h-full flex items-center justify-center" aria-hidden="true">
+        <div className="relative flex flex-col items-center gap-4">
+          <div className="relative w-12 h-12 rounded-full bg-[#F7F4EF]/80 border border-[#10352C]/15 shadow-xs flex items-center justify-center">
+            <div className="w-8 h-8 rounded-full border-[1.5px] border-[#10352C]/15 border-t-[#C5A059] animate-spin" />
+          </div>
+          <div className="w-24 h-[2px] rounded-full bg-[#10352C]/12 overflow-hidden">
+            <div className="h-full w-1/2 rounded-full bg-[#C5A059] animate-pulse" />
+          </div>
+        </div>
       </div>
     ),
   }
@@ -44,6 +50,11 @@ export function HeroSection() {
   const stageRef = useRef(null);
   const touchStartX = useRef(null);
   const wheelLockUntil = useRef(0);
+  const activeIndexRef = useRef(0);
+
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
 
   const activeSlide = HERO_SLIDES[activeIndex] || HERO_SLIDES[0];
 
@@ -108,25 +119,35 @@ export function HeroSection() {
     return () => ctx.revert();
   }, []);
 
-  // Controlled mouse-wheel product switching over hero (without blocking normal page scroll at ends)
-  const handleWheel = (e) => {
-    if (Math.abs(e.deltaY) < 18) return;
-    const now = Date.now();
+  // Controlled mouse-wheel product switching over hero via non-passive native listener
+  // (avoids browser passive-event preventDefault intervention warnings)
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
 
-    if (e.deltaY > 0 && activeIndex < HERO_SLIDES.length - 1) {
-      e.preventDefault();
-      if (now > wheelLockUntil.current) {
-        wheelLockUntil.current = now + 700;
-        nextSlide();
+    const onWheel = (e) => {
+      if (Math.abs(e.deltaY) < 18) return;
+      const now = Date.now();
+      const idx = activeIndexRef.current;
+
+      if (e.deltaY > 0 && idx < HERO_SLIDES.length - 1) {
+        e.preventDefault();
+        if (now > wheelLockUntil.current) {
+          wheelLockUntil.current = now + 700;
+          nextSlide();
+        }
+      } else if (e.deltaY < 0 && idx > 0) {
+        e.preventDefault();
+        if (now > wheelLockUntil.current) {
+          wheelLockUntil.current = now + 700;
+          prevSlide();
+        }
       }
-    } else if (e.deltaY < 0 && activeIndex > 0) {
-      e.preventDefault();
-      if (now > wheelLockUntil.current) {
-        wheelLockUntil.current = now + 700;
-        prevSlide();
-      }
-    }
-  };
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [nextSlide, prevSlide]);
 
   // Mobile horizontal touch swipe
   const handleTouchStart = (e) => {
@@ -150,12 +171,11 @@ export function HeroSection() {
     <section
       ref={sectionRef}
       id="hero"
-      onWheel={handleWheel}
       onMouseEnter={() => setIsInteracting(true)}
       onMouseLeave={() => setIsInteracting(false)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="relative min-h-[calc(100svh-5.5rem)] lg:h-[calc(100vh-6.75rem)] lg:min-h-[620px] flex flex-col justify-between overflow-hidden border-b transition-all duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      className="relative lg:h-[calc(100vh-6.75rem)] lg:min-h-[620px] flex flex-col lg:justify-between overflow-hidden border-b transition-all duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)]"
       style={{
         background: activeSlide.bgGradient,
         borderColor: activeSlide.borderMuted,
@@ -166,7 +186,7 @@ export function HeroSection() {
       <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 relative z-20 flex items-start justify-between gap-4 shrink-0">
         <div className="max-w-md space-y-1.5">
           <span
-            className="text-[11px] font-mono uppercase tracking-[0.2em] block font-semibold transition-colors duration-700"
+            className="text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.16em] sm:tracking-[0.2em] block font-semibold transition-colors duration-700"
             style={{ color: activeSlide.textMuted }}
           >
             ARMANO • Mumbai B2B Atelier
@@ -232,12 +252,14 @@ export function HeroSection() {
         </div>
 
         {/* Transparent WebGL Canvas bounded cleanly inside .hero-product-stage */}
-        <div className="relative z-10 w-full h-full">
-          <Hero3DSliderCanvas
-            activeIndex={activeIndex}
-            onInteractStart={() => setIsInteracting(true)}
-            onInteractEnd={() => setIsInteracting(false)}
-          />
+        <div className="relative z-10 w-full h-full min-h-0 overflow-hidden">
+          <div className="absolute inset-0">
+            <Hero3DSliderCanvas
+              activeIndex={activeIndex}
+              onInteractStart={() => setIsInteracting(true)}
+              onInteractEnd={() => setIsInteracting(false)}
+            />
+          </div>
         </div>
 
         {/* Prev / Next Controls inside Product Stage */}
@@ -301,17 +323,19 @@ export function HeroSection() {
             </h2>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Link
-                href={`/contact?sku=${activeSlide.sku}&product=${encodeURIComponent(activeSlide.name)}#rfq`}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-sm text-xs sm:text-sm font-medium tracking-wide transition-colors shadow-sm"
-                style={{
-                  backgroundColor: activeSlide.ctaPrimaryBg,
-                  color: activeSlide.ctaPrimaryText,
-                }}
-              >
-                <span>Request a Quote</span>
-                <ArrowRight className="w-4 h-4 text-[#C5A059]" aria-hidden="true" />
-              </Link>
+              <MagneticButton>
+                <Link
+                  href={`/contact?sku=${activeSlide.sku}&product=${encodeURIComponent(activeSlide.name)}#rfq`}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-sm text-xs sm:text-sm font-medium tracking-wide transition-colors shadow-sm"
+                  style={{
+                    backgroundColor: activeSlide.ctaPrimaryBg,
+                    color: activeSlide.ctaPrimaryText,
+                  }}
+                >
+                  <span>Request a Quote</span>
+                  <ArrowRight className="w-4 h-4 text-[#C5A059]" aria-hidden="true" />
+                </Link>
+              </MagneticButton>
 
               <Link
                 href="/products"
@@ -332,7 +356,8 @@ export function HeroSection() {
           <div
             role="tablist"
             aria-label="Select 3D Bag or Pouch Slide"
-            className="flex flex-wrap items-center gap-2"
+            className="flex flex-nowrap overflow-x-auto sm:flex-wrap sm:overflow-visible items-center gap-2 pb-1 sm:pb-0 -mx-1 px-1"
+            style={{ scrollbarWidth: 'none' }}
           >
             {HERO_SLIDES.map((slide, idx) => {
               const isSelected = idx === activeIndex;
@@ -343,7 +368,7 @@ export function HeroSection() {
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => goToSlide(idx)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-full border text-xs font-mono transition-all cursor-pointer min-h-[40px] ${
+                  className={`flex items-center gap-2 px-3 py-2 rounded-full border text-xs font-mono transition-all cursor-pointer min-h-[40px] shrink-0 ${
                     isSelected ? 'shadow-sm scale-[1.03] font-semibold' : 'opacity-80 hover:opacity-100'
                   }`}
                   style={{

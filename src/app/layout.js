@@ -2,6 +2,7 @@ import '@/styles/globals.css';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { ConsentBanner } from '@/components/consent/ConsentBanner';
+import { RouteChrome } from '@/components/layout/RouteChrome';
 
 export const metadata = {
   title: {
@@ -10,9 +11,38 @@ export const metadata = {
   },
   description: 'Direct manufacturer of cosmetic pouches, skincare packaging bags, bespoke totes, and corporate gifting collections. Fabricated at our Mumbai, India workshop facility.',
   metadataBase: new URL('https://www.armanobags.com'),
+  openGraph: {
+    type: 'website',
+    locale: 'en_IN',
+    url: 'https://www.armanobags.com',
+    siteName: 'ARMANO',
+    title: 'ARMANO — Direct B2B Manufacturer of Luxury Cosmetic Pouches & Bags',
+    description: 'From Concept to Collection. Direct B2B manufacturer of custom cosmetic pouches, carry-alls, and branded packaging in Mumbai, India.',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'ARMANO — Custom Bags & Pouches Manufacturer',
+    description: 'Direct B2B manufacturer of cosmetic pouches, carry-alls, and branded packaging in Mumbai, India.',
+  },
   robots: {
     index: true,
     follow: true,
+  },
+};
+
+const ORGANIZATION_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: 'ARMANO',
+  url: 'https://www.armanobags.com',
+  email: 'armanoindustries@gmail.com',
+  telephone: '+91-8591897469',
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'Sion-Dharavi Industrial Facility',
+    addressLocality: 'Mumbai',
+    addressRegion: 'Maharashtra',
+    addressCountry: 'IN',
   },
 };
 
@@ -26,34 +56,16 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body className="min-h-screen flex flex-col bg-[#F7F4EF] text-[#242424] font-sans antialiased selection:bg-[#C5A059] selection:text-[#10352C]">
-        {/* WCAG 2.2 AA Skip Navigation Link */}
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[#0A261D] focus:text-[#FBF9F5] focus:text-xs focus:font-mono focus:rounded-sm"
-        >
-          Skip to main content
-        </a>
-
-        {/* Top Announcement Bar */}
-        <div className="bg-[#10352C] text-[#E8DED0] text-[9.5px] sm:text-[11px] tracking-wider uppercase font-mono py-1 sm:py-1.5 px-2.5 sm:px-3 text-center border-b border-[#C5A059]/30 flex items-center justify-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#C5A059] shrink-0 animate-pulse" />
-          <span className="inline sm:hidden">Direct B2B Manufacturer • Mumbai Atelier</span>
-          <span className="hidden sm:inline">Direct B2B Manufacturer • Mumbai Facility • Master SKUs AR-001 – AR-013</span>
-        </div>
-
-        {/* Global Navigation Header */}
-        <Header />
-
-        {/* Main Content Landmark */}
-        <main id="main-content" className="flex-1">
+        <RouteChrome header={<Header />} footer={<Footer />} consent={<ConsentBanner />}>
           {children}
-        </main>
+        </RouteChrome>
 
-        {/* Global Footer */}
-        <Footer />
+        {/* Global Organization Structured Data */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(ORGANIZATION_JSON_LD) }}
+        />
 
-        {/* Privacy & Cookie Consent Banner */}
-        <ConsentBanner />
       </body>
     </html>
   );

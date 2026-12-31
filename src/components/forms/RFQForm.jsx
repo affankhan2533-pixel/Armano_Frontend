@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import { InputField } from '@/components/forms/InputField';
 import { SelectField } from '@/components/forms/SelectField';
 import { TextareaField } from '@/components/forms/TextareaField';
@@ -20,6 +21,8 @@ import {
   ArrowRight,
   ArrowLeft,
   ClipboardList,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 const DIVISION_OPTIONS = [
@@ -76,6 +79,7 @@ export function RFQForm() {
   const searchParams = useSearchParams();
   const paramSku = searchParams.get('sku') || '';
   const paramProduct = searchParams.get('product') || '';
+  const paramBrandingNote = searchParams.get('brandingNote') || '';
 
   const [step, setStep] = useState(1);
 
@@ -95,13 +99,14 @@ export function RFQForm() {
   const [hardwareClosure, setHardwareClosure] = useState('Champagne Gold Coil Zipper & Puller');
   const [selectedScale, setSelectedScale] = useState('10000');
   const [customQuantity, setCustomQuantity] = useState('');
+  const [targetDeadline, setTargetDeadline] = useState('');
 
   // Stage 3 State
   const [contactPerson, setContactPerson] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [businessEmail, setBusinessEmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(paramBrandingNote);
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [whatsappConsent, setWhatsappConsent] = useState(false);
@@ -112,6 +117,7 @@ export function RFQForm() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
   const [submissionResult, setSubmissionResult] = useState(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   // Turnstile
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -146,9 +152,9 @@ export function RFQForm() {
     setFieldErrors((prev) => ({ ...prev, product_sku: '' }));
   };
 
-  // Initialize Turnstile when reaching Stage 3
+  // Initialize Turnstile when reaching Stage 4 (Review & Submit)
   useEffect(() => {
-    if (step !== 3) return;
+    if (step !== 4) return;
     const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
     if (!siteKey || typeof window === 'undefined') return;
 
@@ -224,6 +230,11 @@ export function RFQForm() {
     if (!phoneNumber.trim() || digitCount < 7) {
       errors.phone_number = 'Please provide a valid phone or WhatsApp number with country code.';
     }
+    return errors;
+  };
+
+  const validateStage4 = () => {
+    const errors = {};
     if (!privacyConsent) {
       errors.privacy_consent = 'Acknowledgement of the Privacy Policy is required to submit your quotation request.';
     }
@@ -253,6 +264,14 @@ export function RFQForm() {
       }
       setFieldErrors({});
       setStep(3);
+    } else if (step === 3) {
+      const errs = validateStage3();
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(errs);
+        return;
+      }
+      setFieldErrors({});
+      setStep(4);
     }
   };
 
@@ -261,14 +280,29 @@ export function RFQForm() {
     if (status === 'submitting') return;
 
     setGeneralError('');
-    const errs = { ...validateStage1(), ...validateStage2(), ...validateStage3() };
+    const errs = {
+      ...validateStage1(),
+      ...validateStage2(),
+      ...validateStage3(),
+      ...validateStage4(),
+    };
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
+      if (errs.product_sku) setStep(1);
+      else if (errs.custom_quantity) setStep(2);
+      else if (errs.contact_person || errs.company_name || errs.business_email || errs.phone_number) setStep(3);
       return;
     }
 
     setFieldErrors({});
     setStatus('submitting');
+
+    const combinedNotes = [
+      targetDeadline ? `Target Deadline: ${targetDeadline}` : '',
+      notes.trim(),
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const payload = {
       contact_person: contactPerson.trim(),
@@ -284,7 +318,7 @@ export function RFQForm() {
       hardware_closure: hardwareClosure,
       provisional_quantity: selectedScale,
       custom_quantity: selectedScale === 'custom' ? customQuantity.trim() : null,
-      customisation_requirements: notes.trim() || null,
+      customisation_requirements: combinedNotes || null,
       privacy_consent: privacyConsent,
       marketing_consent: marketingConsent,
       whatsapp_consent: whatsappConsent,
@@ -428,20 +462,29 @@ export function RFQForm() {
               ARMANO Manufacturing Desk
             </span>
             <h2 className="text-2xl font-serif text-[#0A261D] mt-0.5">
-              Guided Manufacturing Brief
+              Smart RFQ Builder
             </h2>
           </div>
           <span className="text-xs font-mono text-[#5A5D64] bg-[#F3EFE6] px-3 py-1 rounded-xs border border-[#E8D5B5]">
-            Stage {step} of 3
+            Step {step} of 4
           </span>
         </div>
 
+        {/* 4-Step Progress Bar */}
+        <div className="h-1 w-full bg-[#F3EFE6] rounded-full overflow-hidden" aria-hidden="true">
+          <div
+            className="h-full bg-[#C5A059] transition-all duration-300 ease-out"
+            style={{ width: `${(step / 4) * 100}%` }}
+          />
+        </div>
+
         {/* Stepper Indicators */}
-        <ol className="grid grid-cols-3 gap-2 text-[11px] font-mono uppercase tracking-wider">
+        <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] sm:text-[11px] font-mono uppercase tracking-wider">
           {[
             { num: 1, title: '1. Product' },
-            { num: 2, title: '2. Specifications' },
-            { num: 3, title: '3. Contact & Review' },
+            { num: 2, title: '2. Specs' },
+            { num: 3, title: '3. Contact' },
+            { num: 4, title: '4. Review' },
           ].map((item) => (
             <li key={item.num}>
               <button
@@ -450,7 +493,7 @@ export function RFQForm() {
                   if (item.num < step) setStep(item.num);
                 }}
                 disabled={item.num > step}
-                className={`w-full py-2 px-2.5 rounded-xs border text-center transition-colors ${
+                className={`w-full py-2 px-2 rounded-xs border text-center transition-colors ${
                   step === item.num
                     ? 'bg-[#0A261D] text-[#FBF9F5] border-[#0A261D] font-semibold'
                     : item.num < step
@@ -521,9 +564,29 @@ export function RFQForm() {
             required
           />
 
+          {matchedProduct?.heroImage && (
+            <div className="p-3.5 rounded-sm bg-[#FBF9F5] border border-[#E8D5B5] flex items-center gap-4">
+              <div className="relative w-16 h-16 rounded-xs bg-white border border-[#E8D5B5]/70 overflow-hidden shrink-0">
+                <Image
+                  src={matchedProduct.heroImage}
+                  alt={activeProductName || matchedProduct.sku}
+                  fill
+                  sizes="64px"
+                  className="object-contain p-1"
+                />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <span className="text-[10px] font-mono uppercase tracking-widest text-[#8C6F34] block font-semibold">
+                  {matchedProduct.sku} • {matchedProduct.categoryName || division}
+                </span>
+                <p className="text-sm font-serif text-[#0A261D] truncate">{activeProductName}</p>
+              </div>
+            </div>
+          )}
+
           <div className="pt-2 flex justify-end">
             <Button type="button" variant="primary" size="md" icon={ArrowRight} onClick={handleNext}>
-              Continue to Requirements
+              Continue to Specifications
             </Button>
           </div>
         </div>
@@ -599,50 +662,28 @@ export function RFQForm() {
             />
           )}
 
+          <InputField
+            label="Target Delivery Deadline (Optional)"
+            name="target_deadline"
+            type="date"
+            value={targetDeadline}
+            onChange={(e) => setTargetDeadline(e.target.value)}
+          />
+
           <div className="pt-2 flex items-center justify-between gap-3">
             <Button type="button" variant="outline" size="md" icon={ArrowLeft} iconPosition="left" onClick={() => setStep(1)}>
               Back
             </Button>
             <Button type="button" variant="primary" size="md" icon={ArrowRight} onClick={handleNext}>
-              Review &amp; Contact
+              Continue to Contact
             </Button>
           </div>
         </div>
       )}
 
-      {/* STAGE 3 — BUSINESS CONTACT & SUMMARY */}
+      {/* STAGE 3 — CUSTOMER CONTACT DETAILS */}
       {step === 3 && (
-        <div className="space-y-6">
-          {/* Pre-Submission Summary */}
-          <div className="p-4 rounded-sm bg-[#FBF9F5] border border-[#E8D5B5] space-y-2 text-xs">
-            <div className="flex items-center justify-between border-b border-[#E8D5B5]/70 pb-2">
-              <span className="font-mono uppercase tracking-wider text-[#0A261D] font-semibold flex items-center gap-1.5">
-                <ClipboardList className="w-3.5 h-3.5 text-[#C5A059]" aria-hidden="true" />
-                Manufacturing Brief Summary
-              </span>
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="text-[11px] font-mono text-[#8C6F34] hover:underline cursor-pointer"
-              >
-                Edit Specs
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[#4A4D53] pt-1">
-              <div><strong className="text-[#121316]">Division:</strong> {division}</div>
-              <div><strong className="text-[#121316]">Product:</strong> {selectedSku}</div>
-              <div><strong className="text-[#121316]">Material:</strong> {materialPreference}</div>
-              <div><strong className="text-[#121316]">Branding:</strong> {brandingRequirements}</div>
-              <div><strong className="text-[#121316]">Hardware:</strong> {hardwareClosure}</div>
-              <div>
-                <strong className="text-[#121316]">Quantity:</strong>{' '}
-                {selectedScale === 'custom' ? customQuantity : `${Number(selectedScale).toLocaleString()} units`}
-              </div>
-              {dimensions && <div><strong className="text-[#121316]">Dimensions:</strong> {dimensions}</div>}
-              {colourPreference && <div><strong className="text-[#121316]">Colour:</strong> {colourPreference}</div>}
-            </div>
-          </div>
-
+        <div className="space-y-5">
           {/* Honeypot */}
           <div className="sr-only" aria-hidden="true">
             <label htmlFor="website_hp">Company Website</label>
@@ -717,10 +758,171 @@ export function RFQForm() {
             label="Additional Technical Requirements (Optional)"
             name="customisation_requirements"
             rows={3}
-            placeholder="Share target delivery timeline, lining requirements, or tech-pack notes..."
+            placeholder="Share lining requirements, packaging preferences, or tech-pack notes..."
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
+
+          <div className="pt-2 flex items-center justify-between gap-3">
+            <Button type="button" variant="outline" size="md" icon={ArrowLeft} iconPosition="left" onClick={() => setStep(2)}>
+              Back
+            </Button>
+            <Button type="button" variant="primary" size="md" icon={ArrowRight} onClick={handleNext}>
+              Review Brief
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* STAGE 4 — REVIEW, EDIT & SUBMIT */}
+      {step === 4 && (() => {
+        const quantityDisplay =
+          selectedScale === 'custom' ? customQuantity : `${Number(selectedScale).toLocaleString('en-IN')} units`;
+        const missingOptional = [
+          !dimensions.trim() && 'Dimensions',
+          !colourPreference.trim() && 'Colour / Shade',
+          !targetDeadline && 'Target Deadline',
+        ].filter(Boolean);
+        const completedOptionalCount = 3 - missingOptional.length;
+        const summaryText = [
+          'ARMANO — RFQ Brief Summary',
+          `Division: ${division}`,
+          `Product: ${selectedSku}${activeProductName ? ` — ${activeProductName}` : ''}`,
+          `Quantity: ${quantityDisplay}`,
+          `Material: ${materialPreference}`,
+          `Branding: ${brandingRequirements}`,
+          `Hardware: ${hardwareClosure}`,
+          `Dimensions: ${dimensions.trim() || 'Not specified (to confirm during sampling)'}`,
+          `Colour / Shade: ${colourPreference.trim() || 'Not specified'}`,
+          `Target Deadline: ${targetDeadline || 'Flexible / not specified'}`,
+          `Contact: ${contactPerson} (${companyName})`,
+          `Email: ${businessEmail}`,
+          `Phone: ${phoneNumber}`,
+          notes.trim() ? `Notes: ${notes.trim()}` : null,
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const handleCopySummary = async () => {
+          try {
+            await navigator.clipboard.writeText(summaryText);
+            setCopiedSummary(true);
+            window.setTimeout(() => setCopiedSummary(false), 2000);
+          } catch {
+            // fallback silently if clipboard API is unavailable
+          }
+        };
+
+        return (
+        <div className="space-y-6">
+          {/* Quote Readiness Summary */}
+          <div className="p-4 sm:p-5 rounded-sm bg-[#FBF9F5] border border-[#E8D5B5] space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8D5B5]/70 pb-3">
+              <div className="space-y-0.5">
+                <span className="font-mono uppercase tracking-wider text-[#0A261D] font-semibold flex items-center gap-1.5">
+                  <ClipboardList className="w-3.5 h-3.5 text-[#C5A059]" aria-hidden="true" />
+                  Quote Readiness Summary
+                </span>
+                <span className="text-[11px] font-mono text-[#5A5D64] block">
+                  Required details complete • {completedOptionalCount} of 3 optional specs provided
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopySummary}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-[#E2D7C7] hover:border-[#10352C] bg-white text-[11px] font-mono text-[#0A261D] cursor-pointer transition-colors"
+              >
+                {copiedSummary ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                    <span className="text-emerald-800">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 text-[#C5A059]" aria-hidden="true" />
+                    <span>Copy Summary</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {missingOptional.length > 0 && (
+              <div className="p-3 rounded-sm bg-amber-50/90 border border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-950">
+                <div>
+                  <span className="font-mono uppercase tracking-wider font-semibold text-amber-900 mr-1.5">
+                    Optional missing:
+                  </span>
+                  <span>{missingOptional.join(', ')}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="font-mono underline text-amber-900 hover:text-[#0A261D] cursor-pointer shrink-0"
+                >
+                  Add details
+                </button>
+              </div>
+            )}
+
+            {/* Product Section */}
+            <div className="space-y-1.5 pb-3 border-b border-[#E8D5B5]/60">
+              <div className="flex items-center justify-between">
+                <span className="font-mono uppercase tracking-wider text-[10px] text-[#8C6F34] font-semibold">1. Product</span>
+                <button type="button" onClick={() => setStep(1)} className="text-[11px] font-mono text-[#0A261D] hover:text-[#8C6F34] underline cursor-pointer">
+                  Edit
+                </button>
+              </div>
+              <div className="text-[#4A4D53]">
+                <div><strong className="text-[#121316]">Division:</strong> {division}</div>
+                <div><strong className="text-[#121316]">SKU:</strong> {selectedSku}{activeProductName ? ` — ${activeProductName}` : ''}</div>
+              </div>
+            </div>
+
+            {/* Specifications Section */}
+            <div className="space-y-1.5 pb-3 border-b border-[#E8D5B5]/60">
+              <div className="flex items-center justify-between">
+                <span className="font-mono uppercase tracking-wider text-[10px] text-[#8C6F34] font-semibold">2. Specifications</span>
+                <button type="button" onClick={() => setStep(2)} className="text-[11px] font-mono text-[#0A261D] hover:text-[#8C6F34] underline cursor-pointer">
+                  Edit
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[#4A4D53]">
+                <div><strong className="text-[#121316]">Quantity:</strong> {quantityDisplay}</div>
+                <div><strong className="text-[#121316]">Material:</strong> {materialPreference}</div>
+                <div><strong className="text-[#121316]">Branding:</strong> {brandingRequirements}</div>
+                <div><strong className="text-[#121316]">Hardware:</strong> {hardwareClosure}</div>
+                <div>
+                  <strong className="text-[#121316]">Dimensions:</strong>{' '}
+                  {dimensions.trim() ? dimensions : <span className="text-amber-800 italic">Not specified</span>}
+                </div>
+                <div>
+                  <strong className="text-[#121316]">Deadline:</strong>{' '}
+                  {targetDeadline ? targetDeadline : <span className="text-amber-800 italic">Not specified</span>}
+                </div>
+                <div>
+                  <strong className="text-[#121316]">Colour:</strong>{' '}
+                  {colourPreference.trim() ? colourPreference : <span className="text-amber-800 italic">Not specified</span>}
+                </div>
+              </div>
+            </div>
+
+            {/* Contact Section */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono uppercase tracking-wider text-[10px] text-[#8C6F34] font-semibold">3. Contact Details</span>
+                <button type="button" onClick={() => setStep(3)} className="text-[11px] font-mono text-[#0A261D] hover:text-[#8C6F34] underline cursor-pointer">
+                  Edit
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[#4A4D53]">
+                <div><strong className="text-[#121316]">Name:</strong> {contactPerson}</div>
+                <div><strong className="text-[#121316]">Company:</strong> {companyName}</div>
+                <div><strong className="text-[#121316]">Email:</strong> {businessEmail}</div>
+                <div><strong className="text-[#121316]">Phone:</strong> {phoneNumber}</div>
+                {notes && <div className="sm:col-span-2 pt-1"><strong className="text-[#121316]">Notes:</strong> {notes}</div>}
+              </div>
+            </div>
+          </div>
 
           {/* Separate DPDP Consent & Optional Marketing Consent */}
           <div className="space-y-3 pt-4 border-t border-[#E8D5B5]">
@@ -780,20 +982,36 @@ export function RFQForm() {
           )}
 
           <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <Button type="button" variant="outline" size="md" icon={ArrowLeft} iconPosition="left" onClick={() => setStep(2)}>
+            <Button type="button" variant="outline" size="md" icon={ArrowLeft} iconPosition="left" onClick={() => setStep(3)}>
               Back
             </Button>
 
-            <Button
+            <button
               type="submit"
-              variant="primary"
-              size="lg"
               disabled={status === 'submitting'}
-              icon={status === 'submitting' ? Loader2 : ArrowRight}
-              className={status === 'submitting' ? '[&_svg]:animate-spin' : ''}
+              aria-busy={status === 'submitting'}
+              className="relative overflow-hidden inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-sm bg-[#0A261D] hover:bg-[#164E3D] text-[#FBF9F5] text-sm font-medium tracking-wide shadow-sm transition-all motion-reduce:transition-none cursor-pointer disabled:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A059]"
             >
-              {status === 'submitting' ? 'Recording Brief...' : 'Submit Manufacturing Brief'}
-            </Button>
+              {status === 'submitting' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-y-0 left-0 w-2/3 bg-[#C5A059]/30 animate-pulse motion-reduce:animate-none pointer-events-none"
+                />
+              )}
+              <span className="relative z-10 inline-flex items-center gap-2">
+                {status === 'submitting' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 text-[#C5A059] animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    <span>Recording Brief...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Submit Manufacturing Brief</span>
+                    <ArrowRight className="w-4 h-4 text-[#C5A059]" aria-hidden="true" />
+                  </>
+                )}
+              </span>
+            </button>
           </div>
 
           <p className="text-[11px] text-[#5A5D64] text-center flex items-center justify-center gap-1.5">
@@ -801,7 +1019,8 @@ export function RFQForm() {
             <span>Direct factory review • No automated keystroke tracking or draft harvesting</span>
           </p>
         </div>
-      )}
+        );
+      })()}
     </form>
   );
 }

@@ -6,8 +6,16 @@ import { RFQForm } from '@/components/forms/RFQForm';
 import { MapPin, Phone, Mail, Clock, Info } from 'lucide-react';
 
 export const metadata = {
-  title: 'Direct Factory Quotation & Technical RFQ Desk | ARMANO Mumbai',
+  title: 'Direct Factory Quotation & Technical RFQ Desk',
   description: 'Submit technical inquiries or schedule physical counter-sampling with ARMANO’s Mumbai manufacturing desk. Direct B2B quotations for volume orders.',
+  alternates: {
+    canonical: '/contact',
+  },
+  openGraph: {
+    title: 'Direct Factory Quotation & Technical RFQ Desk | ARMANO Manufacturer Mumbai',
+    description: 'Submit technical inquiries or schedule physical counter-sampling with ARMANO’s Mumbai manufacturing desk. Direct B2B quotations for volume orders.',
+    url: '/contact',
+  },
 };
 
 export default function ContactPage() {

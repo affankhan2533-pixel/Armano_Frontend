@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import Image from 'next/image';
 import { Phone, MapPin, Mail, ShieldCheck } from 'lucide-react';
+import { CookiePreferencesButton } from '@/components/consent/CookiePreferencesButton';
 
 /**
  * ARMANO V7.1 — Minimal Luxury B2B Footer
@@ -13,11 +15,17 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-white/10">
           {/* Column 1: Brand Profile (4 Cols) */}
           <div className="lg:col-span-4 space-y-4">
-            <Link href="/" className="inline-block">
-              <span className="text-2xl font-serif tracking-[0.2em] text-[#F7F4EF] block">
-                ARMANO
-              </span>
-              <span className="text-[9.5px] tracking-[0.25em] uppercase text-[#C5A059] block font-sans">
+            <Link href="/" aria-label="ARMANO — Home" className="inline-block space-y-1.5">
+              <div className="relative h-11 sm:h-12 aspect-[445/130]">
+                <Image
+                  src="/images/brand/armano-logo.png"
+                  alt="ARMANO"
+                  fill
+                  sizes="170px"
+                  className="object-contain object-left"
+                />
+              </div>
+              <span className="text-[9.5px] tracking-[0.25em] uppercase text-[#C5A059] block font-sans pl-0.5">
                 Direct B2B Manufacturer
               </span>
             </Link>
@@ -128,6 +136,7 @@ export function Footer() {
             <Link href="/cookie-policy" className="hover:text-[#C5A059] transition-colors">
               Cookie Policy
             </Link>
+            <CookiePreferencesButton className="hover:text-[#C5A059] transition-colors" />
             <Link href="/returns-refund-policy" className="hover:text-[#C5A059] transition-colors">
               Returns &amp; Refund Policy
             </Link>

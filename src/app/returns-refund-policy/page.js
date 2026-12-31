@@ -3,8 +3,9 @@ import { Container } from '@/components/ui/Container';
 import { AlertTriangle } from 'lucide-react';
 
 export const metadata = {
-  title: 'Cancellation, Returns and Refund Policy (B2B Draft) | ARMANO',
+  title: 'Cancellation, Returns and Refund Policy (B2B Draft)',
   description: 'Draft B2B commercial cancellation, sample approval, inspection, and defect remedy terms for ARMANO Mumbai. Pending Indian advocate review.',
+  alternates: { canonical: '/returns-refund-policy' },
 };
 
 export default function ReturnsRefundPolicyPage() {

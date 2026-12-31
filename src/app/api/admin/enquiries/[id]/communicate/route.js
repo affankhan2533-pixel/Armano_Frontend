@@ -5,33 +5,44 @@ import {
   verifySameOrigin,
 } from '@/lib/server/adminAuth';
 import { getSupabaseServiceClient } from '@/lib/server/supabase';
+import {
+  getAdminDataProviderName,
+  getEnquiryById,
+  listCommunicationLogs,
+  findCommunicationLogByKey,
+  insertCommunicationLog,
+} from '@/lib/server/adminRepository';
 import { sendCustomAdminEmail } from '@/lib/server/email';
 import { sanitizeString } from '@/lib/server/validation';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+function isEmailConfigured() {
+  return Boolean(
+    process.env.RESEND_API_KEY &&
+      process.env.RFQ_FROM_EMAIL &&
+      process.env.RFQ_FROM_EMAIL.trim() !== '' &&
+      process.env.ENABLE_PRODUCTION_EMAIL === 'true'
+  );
+}
+
 export async function GET(request, { params }) {
   const { errorResponse } = await requireAdminRole(['super_admin', 'admin', 'operations'], request);
   if (errorResponse) return errorResponse;
 
   const { id } = await params;
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
-    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
+  const emailConfigured = isEmailConfigured();
+  const { provider, logs } = await listCommunicationLogs(id);
+
+  if (provider === 'none' || logs === null) {
+    return NextResponse.json(
+      { success: false, error: 'Database not configured', emailConfigured, provider: 'none' },
+      { status: 503 }
+    );
   }
 
-  const { data, error } = await supabase
-    .from('communication_logs')
-    .select('*')
-    .eq('project_id', id)
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    return NextResponse.json({ success: true, logs: [] });
-  }
-
-  return NextResponse.json({ success: true, logs: data || [] });
+  return NextResponse.json({ success: true, logs, emailConfigured, provider });
 }
 
 export async function POST(request, { params }) {
@@ -56,18 +67,13 @@ export async function POST(request, { params }) {
     );
   }
 
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
+  const provider = getAdminDataProviderName();
+  if (provider === 'none') {
     return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
   }
 
   // Duplicate send guard
-  const { data: existingLog } = await supabase
-    .from('communication_logs')
-    .select('id, status')
-    .eq('idempotency_key', idempotencyKey)
-    .maybeSingle();
-
+  const existingLog = await findCommunicationLogByKey(idempotencyKey);
   if (existingLog) {
     return NextResponse.json(
       { success: false, error: 'Duplicate message send prevented.', code: 'DUPLICATE_SEND' },
@@ -75,15 +81,12 @@ export async function POST(request, { params }) {
     );
   }
 
-  const { data: project, error: projErr } = await supabase
-    .from('manufacturing_projects')
-    .select('*')
-    .eq('id', id)
-    .single();
-
-  if (projErr || !project) {
+  const { enquiry: project } = await getEnquiryById(id);
+  if (!project) {
     return NextResponse.json({ success: false, error: 'Manufacturing Passport not found.' }, { status: 404 });
   }
+
+  const supabase = provider === 'supabase' ? getSupabaseServiceClient() : null;
 
   if (channel === 'whatsapp') {
     if (!project.whatsapp_consent) {
@@ -102,27 +105,24 @@ export async function POST(request, { params }) {
       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(messageBody)}`
       : null;
 
-    // Record click-to-chat draft/launch in communication_logs (never falsely claim automated API delivery)
-    const { data: logRow } = await supabase
-      .from('communication_logs')
-      .insert({
-        project_id: id,
-        channel: 'whatsapp',
-        recipient: project.phone_number,
-        subject: null,
-        message_body: messageBody,
-        status: 'draft',
-        sent_by_admin_id: admin.id,
-        sent_by_admin_name: admin.full_name || admin.email,
-        idempotency_key: idempotencyKey,
-      })
-      .select('*')
-      .single();
+    const logRow = await insertCommunicationLog({
+      project_id: id,
+      channel: 'whatsapp',
+      recipient: project.phone_number,
+      subject: null,
+      message_body: messageBody,
+      status: 'draft',
+      sent_by_admin_id: admin.id,
+      sent_by_admin_name: admin.full_name || admin.email,
+      idempotency_key: idempotencyKey,
+    });
 
-    await supabase
-      .from('manufacturing_projects')
-      .update({ whatsapp_draft: messageBody, updated_at: new Date().toISOString() })
-      .eq('id', id);
+    if (supabase) {
+      await supabase
+        .from('manufacturing_projects')
+        .update({ whatsapp_draft: messageBody, updated_at: new Date().toISOString() })
+        .eq('id', id);
+    }
 
     await logAdminAuditEvent({
       adminId: admin.id,
@@ -136,13 +136,27 @@ export async function POST(request, { params }) {
     return NextResponse.json({
       success: true,
       mode: 'click_to_chat',
+      provider,
       waMeUrl,
       log: logRow,
     });
   }
 
-  // Channel: Email
+  // Channel: Email (strictly disabled until configured)
   const finalSubject = subject || `ARMANO Manufacturing Brief ${project.project_reference}`;
+  if (!isEmailConfigured()) {
+    return NextResponse.json(
+      {
+        success: false,
+        status: 'blocked',
+        code: 'EMAIL_NOT_CONFIGURED',
+        emailConfigured: false,
+        reason: 'Email not configured. Set RESEND_API_KEY, RFQ_FROM_EMAIL, and ENABLE_PRODUCTION_EMAIL=true on the server.',
+      },
+      { status: 503 }
+    );
+  }
+
   const sendResult = await sendCustomAdminEmail({
     to: project.business_email,
     subject: finalSubject,
@@ -152,27 +166,25 @@ export async function POST(request, { params }) {
 
   const logStatus = sendResult.status === 'sent' ? 'sent' : sendResult.status === 'blocked' ? 'blocked' : 'failed';
 
-  const { data: logRow } = await supabase
-    .from('communication_logs')
-    .insert({
-      project_id: id,
-      channel: 'email',
-      recipient: project.business_email,
-      subject: finalSubject,
-      message_body: messageBody,
-      status: logStatus,
-      provider_message_id: sendResult.messageId || null,
-      sent_by_admin_id: admin.id,
-      sent_by_admin_name: admin.full_name || admin.email,
-      idempotency_key: idempotencyKey,
-    })
-    .select('*')
-    .single();
+  const logRow = await insertCommunicationLog({
+    project_id: id,
+    channel: 'email',
+    recipient: project.business_email,
+    subject: finalSubject,
+    message_body: messageBody,
+    status: logStatus,
+    provider_message_id: sendResult.messageId || null,
+    sent_by_admin_id: admin.id,
+    sent_by_admin_name: admin.full_name || admin.email,
+    idempotency_key: idempotencyKey,
+  });
 
-  await supabase
-    .from('manufacturing_projects')
-    .update({ email_draft: messageBody, updated_at: new Date().toISOString() })
-    .eq('id', id);
+  if (supabase) {
+    await supabase
+      .from('manufacturing_projects')
+      .update({ email_draft: messageBody, updated_at: new Date().toISOString() })
+      .eq('id', id);
+  }
 
   await logAdminAuditEvent({
     adminId: admin.id,
@@ -186,6 +198,7 @@ export async function POST(request, { params }) {
   return NextResponse.json({
     success: logStatus === 'sent',
     status: logStatus,
+    provider,
     reason: sendResult.reason || null,
     log: logRow,
   });

@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { Menu, ChevronDown } from 'lucide-react';
 import { StickyNav } from '@/components/navigation/StickyNav';
 import { MegaMenu } from '@/components/navigation/MegaMenu';
 import { MobileDrawer } from '@/components/navigation/MobileDrawer';
 import { Button } from '@/components/ui/Button';
+import { MagneticButton } from '@/components/ui/MicroInteractions';
 
 /**
  * ARMANO — Primary B2B Navigation Header
@@ -15,20 +17,50 @@ import { Button } from '@/components/ui/Button';
 export function Header() {
   const [isMegaMenuOpen, setIsMegaMenuOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [menuOriginX, setMenuOriginX] = useState(null);
+  const triggerRef = useRef(null);
+
+  const openMegaMenu = useCallback(() => {
+    if (triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      setMenuOriginX(Math.round(rect.left + rect.width / 2));
+    }
+    setIsMegaMenuOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isMegaMenuOpen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setIsMegaMenuOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isMegaMenuOpen]);
 
   return (
     <>
       <StickyNav>
         <header className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-4">
-          {/* Brand Wordmark */}
+          {/* Brand Logo (Transparent Gold PNG) */}
           <Link
             href="/"
-            className="group flex flex-col focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm py-1 shrink-0"
+            aria-label="ARMANO — Home"
+            className="group flex flex-col items-start focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm py-1 shrink-0"
           >
-            <span className="text-2xl font-serif tracking-[0.2em] text-[#0A261D] group-hover:text-[#164E3D] transition-colors font-normal">
-              ARMANO
-            </span>
-            <span className="text-[9px] tracking-[0.22em] uppercase text-[#8C6F34] font-sans -mt-0.5 font-semibold">
+            <div className="relative h-8 sm:h-9 aspect-[445/130] transition-transform duration-300 group-hover:scale-[1.02]">
+              <Image
+                src="/images/brand/armano-logo.png"
+                alt="ARMANO"
+                fill
+                priority
+                sizes="130px"
+                className="object-contain object-left drop-shadow-[0_1px_1px_rgba(16,53,44,0.28)]"
+              />
+            </div>
+            <span className="text-[8px] sm:text-[8.5px] tracking-[0.22em] uppercase text-[#8C6F34] font-sans font-semibold whitespace-nowrap -mt-0.5 pl-0.5">
               From Concept to Collection
             </span>
           </Link>
@@ -36,9 +68,10 @@ export function Header() {
           {/* Desktop Navigation Links */}
           <nav className="hidden lg:flex items-center space-x-6 xl:space-x-7" aria-label="Primary Navigation">
             <button
+              ref={triggerRef}
               type="button"
-              onMouseEnter={() => setIsMegaMenuOpen(true)}
-              onClick={() => setIsMegaMenuOpen((prev) => !prev)}
+              onMouseEnter={openMegaMenu}
+              onClick={() => (isMegaMenuOpen ? setIsMegaMenuOpen(false) : openMegaMenu())}
               className="text-xs tracking-wider uppercase text-[#121316] hover:text-[#0A261D] flex items-center gap-1.5 transition-colors font-medium py-2 focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded-sm cursor-pointer"
               aria-expanded={isMegaMenuOpen}
             >
@@ -81,9 +114,11 @@ export function Header() {
 
           {/* Right Header Action */}
           <div className="hidden lg:flex items-center shrink-0">
-            <Button href="/contact#rfq" variant="primary" size="sm">
-              Request a Quote
-            </Button>
+            <MagneticButton>
+              <Button href="/contact#rfq" variant="primary" size="sm">
+                Request a Quote
+              </Button>
+            </MagneticButton>
           </div>
 
           {/* Mobile Menu Toggle Button (44x44 minimum touch target) */}
@@ -99,7 +134,11 @@ export function Header() {
         </header>
 
         {/* Desktop Mega Menu Dropdown */}
-        <MegaMenu isOpen={isMegaMenuOpen} onClose={() => setIsMegaMenuOpen(false)} />
+        <MegaMenu
+          isOpen={isMegaMenuOpen}
+          onClose={() => setIsMegaMenuOpen(false)}
+          originX={menuOriginX}
+        />
       </StickyNav>
 
       {/* Accessible Mobile Drawer */}

@@ -4,7 +4,15 @@ import {
   logAdminAuditEvent,
   verifySameOrigin,
 } from '@/lib/server/adminAuth';
-import { getSupabaseServiceClient } from '@/lib/server/supabase';
+import {
+  getAdminDataProviderName,
+  getSettingDocument,
+  upsertSettingDocument,
+} from '@/lib/server/adminRepository';
+import {
+  DEFAULT_EMAIL_AUTOMATION,
+  sanitizeEmailAutomation,
+} from '@/lib/server/emailAutomation';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -21,24 +29,51 @@ const DEFAULT_SETTINGS = {
   notifications_enabled: false,
 };
 
+function getEmailConfigStatus() {
+  const resendApiKeySet = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim());
+  const fromEmailSet = Boolean(process.env.RFQ_FROM_EMAIL && process.env.RFQ_FROM_EMAIL.trim());
+  const recipientEmailSet = Boolean(process.env.RFQ_RECIPIENT_EMAIL && process.env.RFQ_RECIPIENT_EMAIL.trim());
+  const productionSendingEnabled = process.env.ENABLE_PRODUCTION_EMAIL === 'true';
+  return {
+    resendApiKeySet,
+    fromEmailSet,
+    recipientEmailSet,
+    productionSendingEnabled,
+    ready: resendApiKeySet && fromEmailSet && recipientEmailSet && productionSendingEnabled,
+  };
+}
+
 export async function GET(request) {
   const { errorResponse } = await requireAdminRole(['super_admin'], request);
   if (errorResponse) return errorResponse;
 
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
-    return NextResponse.json({ success: true, settings: DEFAULT_SETTINGS });
+  const emailConfigStatus = getEmailConfigStatus();
+  const provider = getAdminDataProviderName();
+  if (provider === 'none') {
+    return NextResponse.json({
+      success: true,
+      provider: 'none',
+      settings: DEFAULT_SETTINGS,
+      emailAutomation: DEFAULT_EMAIL_AUTOMATION,
+      emailConfigStatus,
+    });
   }
 
-  const { data } = await supabase
-    .from('business_settings')
-    .select('setting_value')
-    .eq('setting_key', 'company_profile')
-    .single();
+  const [profileDoc, autoDoc] = await Promise.all([
+    getSettingDocument('company_profile'),
+    getSettingDocument('email_automation'),
+  ]);
+
+  const emailAutomation = autoDoc.value
+    ? sanitizeEmailAutomation(autoDoc.value)
+    : DEFAULT_EMAIL_AUTOMATION;
 
   return NextResponse.json({
     success: true,
-    settings: data?.setting_value ? { ...DEFAULT_SETTINGS, ...data.setting_value } : DEFAULT_SETTINGS,
+    provider,
+    settings: profileDoc.value ? { ...DEFAULT_SETTINGS, ...profileDoc.value } : DEFAULT_SETTINGS,
+    emailAutomation,
+    emailConfigStatus,
   });
 }
 
@@ -55,9 +90,35 @@ export async function PUT(request) {
     return NextResponse.json({ success: false, error: 'Invalid payload' }, { status: 400 });
   }
 
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
+  const provider = getAdminDataProviderName();
+  if (provider === 'none') {
     return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
+  }
+
+  const updatedBy = admin.full_name || admin.email;
+  const updatedAt = new Date().toISOString();
+
+  // Save emailAutomation only
+  if (body.emailAutomation && typeof body.emailAutomation === 'object' && !body.business_name) {
+    const cleanAutomation = sanitizeEmailAutomation(body.emailAutomation);
+    const { error: autoErr } = await upsertSettingDocument({
+      settingKey: 'email_automation',
+      settingValue: cleanAutomation,
+      updatedBy,
+      updatedAt,
+    });
+    if (autoErr) {
+      return NextResponse.json({ success: false, error: autoErr.message }, { status: 500 });
+    }
+    await logAdminAuditEvent({
+      adminId: admin.id,
+      adminEmail: admin.email,
+      action: 'EMAIL_AUTOMATION_UPDATED',
+      resourceType: 'business_settings',
+      resourceId: 'email_automation',
+      request,
+    });
+    return NextResponse.json({ success: true, provider, emailAutomation: cleanAutomation });
   }
 
   const sanitized = {
@@ -72,20 +133,26 @@ export async function PUT(request) {
     notifications_enabled: Boolean(body.notifications_enabled),
   };
 
-  const { error } = await supabase
-    .from('business_settings')
-    .upsert(
-      {
-        setting_key: 'company_profile',
-        setting_value: sanitized,
-        updated_by: admin.full_name || admin.email,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'setting_key' }
-    );
+  const { error } = await upsertSettingDocument({
+    settingKey: 'company_profile',
+    settingValue: sanitized,
+    updatedBy,
+    updatedAt,
+  });
 
   if (error) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+
+  let savedAutomation = null;
+  if (body.emailAutomation && typeof body.emailAutomation === 'object') {
+    savedAutomation = sanitizeEmailAutomation(body.emailAutomation);
+    await upsertSettingDocument({
+      settingKey: 'email_automation',
+      settingValue: savedAutomation,
+      updatedBy,
+      updatedAt,
+    });
   }
 
   await logAdminAuditEvent({
@@ -97,5 +164,10 @@ export async function PUT(request) {
     request,
   });
 
-  return NextResponse.json({ success: true, settings: sanitized });
+  return NextResponse.json({
+    success: true,
+    provider,
+    settings: sanitized,
+    ...(savedAutomation ? { emailAutomation: savedAutomation } : {}),
+  });
 }

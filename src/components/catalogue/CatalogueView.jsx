@@ -14,8 +14,22 @@ import {
   ChevronLeft, 
   ChevronRight, 
   RotateCcw,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Check
 } from 'lucide-react';
+import {
+  VelocityTiltCard,
+  LiquidHeartButton,
+} from '@/components/ui/MicroInteractions';
+
+const FAVOURITES_STORAGE_KEY = 'armano_favourites_v1';
+
+const SORT_OPTIONS = [
+  { value: 'sku-asc', label: 'SKU (AR-001 – AR-013)', hint: 'Default' },
+  { value: 'sku-desc', label: 'SKU (AR-013 – AR-001)', hint: 'Reverse' },
+  { value: 'title-asc', label: 'Product Name (A – Z)', hint: 'Alpha' },
+  { value: 'silhouette', label: 'Silhouette Family', hint: 'Grouped' },
+];
 
 const SILHOUETTE_TABS = [
   { id: 'all', label: 'All Verified Pouches', count: 13 },
@@ -35,7 +49,121 @@ export function CatalogueView({ initialProducts = [] }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSilhouette, setActiveSilhouette] = useState('all');
   const [sortBy, setSortBy] = useState('sku-asc');
+  const [isSortOpen, setIsSortOpen] = useState(false);
   const [gridColumns, setGridColumns] = useState('3'); // '2' or '3'
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const [favourites, setFavourites] = useState([]);
+  const [glideStyle, setGlideStyle] = useState({ left: 0, width: 0, ready: false });
+
+  const sortMenuRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const tabRefs = useRef({});
+  const transitionTimerRef = useRef(null);
+
+  // Hydrate saved favourites from localStorage after mount
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(FAVOURITES_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setFavourites(parsed);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const toggleFavourite = useCallback((sku) => {
+    setFavourites((prev) => {
+      const next = prev.includes(sku) ? prev.filter((id) => id !== sku) : [...prev, sku];
+      try {
+        window.localStorage.setItem(FAVOURITES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const triggerSkeletonHandoff = useCallback(() => {
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    setIsTransitioning(true);
+    transitionTimerRef.current = window.setTimeout(() => {
+      setIsTransitioning(false);
+    }, 170);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    };
+  }, []);
+
+  // Measure sliding active tab pill indicator (#3 Tab pill glide) with ResizeObserver
+  useEffect(() => {
+    const updateGlide = () => {
+      const activeEl = tabRefs.current[activeSilhouette];
+      if (!activeEl) return;
+      setGlideStyle({
+        left: activeEl.offsetLeft,
+        width: activeEl.offsetWidth,
+        ready: true,
+      });
+    };
+    const raf = requestAnimationFrame(updateGlide);
+    window.addEventListener('resize', updateGlide);
+
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && pillsContainerRef.current) {
+      ro = new ResizeObserver(updateGlide);
+      ro.observe(pillsContainerRef.current);
+    }
+
+    // Keep the active tab scrolled smoothly into view on mobile/narrow viewports
+    const activeEl = tabRefs.current[activeSilhouette];
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      const reduceMotion =
+        typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      activeEl.scrollIntoView({
+        behavior: reduceMotion ? 'auto' : 'smooth',
+        inline: 'nearest',
+        block: 'nearest',
+      });
+    }
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateGlide);
+      if (ro) ro.disconnect();
+    };
+  }, [activeSilhouette]);
+
+  useEffect(() => {
+    if (!isSortOpen) return;
+    const onPointerDown = (e) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target)) {
+        setIsSortOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsSortOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isSortOpen]);
+
+  const activeSortOption = SORT_OPTIONS.find((opt) => opt.value === sortBy) || SORT_OPTIONS[0];
 
   // Ref & State for smooth horizontal scroll navigation
   const pillsContainerRef = useRef(null);
@@ -128,9 +256,26 @@ export function CatalogueView({ initialProducts = [] }) {
     setSearchQuery('');
     setActiveSilhouette('all');
     setSortBy('sku-asc');
+    triggerSkeletonHandoff();
     if (pillsContainerRef.current) {
       pillsContainerRef.current.scrollTo({ left: 0, behavior: 'smooth' });
     }
+  };
+
+  const handleTabKeyDown = (e, idx) => {
+    const total = SILHOUETTE_TABS.length;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % total;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + total) % total;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = total - 1;
+    if (nextIdx === -1) return;
+
+    e.preventDefault();
+    const nextTab = SILHOUETTE_TABS[nextIdx];
+    setActiveSilhouette(nextTab.id);
+    triggerSkeletonHandoff();
+    tabRefs.current[nextTab.id]?.focus();
   };
 
   const activeTabMeta = SILHOUETTE_TABS.find((t) => t.id === activeSilhouette);
@@ -144,15 +289,38 @@ export function CatalogueView({ initialProducts = [] }) {
       >
         {/* Row 1: Search Bar + Sort Dropdown + View Toggle */}
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4">
-          {/* Refined Search Input */}
-          <div className="relative flex-1">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#C5A059] pointer-events-none transition-colors" />
+          {/* 1. Search Expand Input */}
+          <div
+            className={`relative w-full lg:flex-1 transition-[max-width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              isSearchFocused || searchQuery.trim() ? 'lg:max-w-[700px]' : 'lg:max-w-[440px]'
+            }`}
+          >
+            <Search
+              className={`absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none transition-all duration-200 motion-reduce:transition-none ${
+                isSearchFocused || searchQuery.trim()
+                  ? 'text-[#10352C] scale-110'
+                  : 'text-[#C5A059] scale-100'
+              }`}
+            />
             <input
+              ref={searchInputRef}
               type="text"
               value={searchQuery}
+              onFocus={() => setIsSearchFocused(true)}
+              onBlur={() => setIsSearchFocused(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  if (searchQuery) setSearchQuery('');
+                  searchInputRef.current?.blur();
+                }
+              }}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by SKU (e.g. AR-009), silhouette, or finish..."
-              className="w-full h-11 pl-11 pr-24 rounded-full bg-[#FAF8F5] border border-[#E2D7C7] text-sm text-[#10352C] placeholder:text-[#8E8B82] focus:bg-white focus:outline-none focus:border-[#10352C] focus:ring-2 focus:ring-[#10352C]/10 transition-all font-sans"
+              placeholder="Search SKU (e.g. AR-009) or silhouette..."
+              className={`w-full h-11 pl-11 pr-10 sm:pr-24 rounded-full border text-sm text-[#10352C] placeholder:text-[#8E8B82] focus:outline-none transition-all duration-300 motion-reduce:transition-none font-sans ${
+                isSearchFocused || searchQuery.trim()
+                  ? 'bg-white border-[#C5A059] shadow-[0_8px_24px_-8px_rgba(16,53,44,0.2)] ring-2 ring-[#C5A059]/25'
+                  : 'bg-[#FAF8F5] border-[#E2D7C7]'
+              }`}
               aria-label="Search catalogue by SKU or attribute"
             />
             {/* Search metadata badge & clear button */}
@@ -177,25 +345,86 @@ export function CatalogueView({ initialProducts = [] }) {
 
           {/* Controls Cluster: Sort + Density Toggle */}
           <div className="flex items-center justify-between lg:justify-end gap-2.5 sm:gap-3 shrink-0">
-            {/* Custom Styled Sort Dropdown */}
-            <div className="relative flex items-center flex-1 sm:flex-initial">
-              <label htmlFor="sort-select" className="text-[11px] font-mono uppercase tracking-wider text-[#737373] hidden sm:inline mr-2 whitespace-nowrap">
+            {/* Custom Animated Luxury Sort Dropdown */}
+            <div ref={sortMenuRef} className="relative flex items-center flex-1 min-w-0 sm:flex-initial">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-[#737373] hidden sm:inline mr-2 whitespace-nowrap">
                 Sort:
-              </label>
-              <div className="relative w-full sm:w-auto">
-                <select
-                  id="sort-select"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  className="w-full sm:w-auto h-11 pl-4 pr-9 rounded-full bg-[#FAF8F5] hover:bg-white border border-[#E2D7C7] hover:border-[#C5A059] text-xs font-mono uppercase tracking-wider text-[#10352C] focus:outline-none focus:border-[#10352C] focus:ring-2 focus:ring-[#10352C]/10 cursor-pointer appearance-none transition-all shadow-2xs"
+              </span>
+              <div className="relative w-full min-w-0 sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsSortOpen((open) => !open)}
+                  aria-haspopup="listbox"
+                  aria-expanded={isSortOpen}
                   aria-label="Sort products by SKU or name"
+                  className={`w-full sm:w-auto min-w-0 sm:min-w-[218px] h-11 pl-3.5 sm:pl-4 pr-3 sm:pr-3.5 rounded-full border text-[11px] sm:text-xs font-mono uppercase tracking-wider flex items-center justify-between gap-2 sm:gap-2.5 cursor-pointer transition-all duration-200 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A059]/40 ${
+                    isSortOpen
+                      ? 'bg-white border-[#C5A059] text-[#10352C] shadow-[0_6px_18px_-6px_rgba(16,53,44,0.16)]'
+                      : 'bg-[#FAF8F5] hover:bg-white border-[#E2D7C7] hover:border-[#C5A059] text-[#10352C]'
+                  }`}
                 >
-                  <option value="sku-asc">SKU (AR-001 – AR-013)</option>
-                  <option value="sku-desc">SKU (AR-013 – AR-001)</option>
-                  <option value="title-asc">Product Name (A – Z)</option>
-                  <option value="silhouette">Silhouette Family</option>
-                </select>
-                <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#C5A059] pointer-events-none" />
+                  <span className="truncate">{activeSortOption.label}</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-[#C5A059] shrink-0 transition-transform duration-300 ease-out ${
+                      isSortOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {/* Animated Dropdown Panel */}
+                <div
+                  role="listbox"
+                  aria-label="Sort options"
+                  aria-hidden={!isSortOpen}
+                  className={`absolute left-0 mt-2 w-[min(calc(100vw-4rem),284px)] sm:w-auto sm:min-w-[284px] rounded-2xl bg-white border border-[#E8DED0] shadow-[0_18px_42px_-12px_rgba(16,53,44,0.22)] p-1.5 z-50 origin-top-left sm:origin-top transition-all duration-200 ease-out ${
+                    isSortOpen
+                      ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
+                      : 'opacity-0 -translate-y-2 scale-[0.97] pointer-events-none'
+                  }`}
+                >
+                  {SORT_OPTIONS.map((opt) => {
+                    const isActive = opt.value === sortBy;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        tabIndex={isSortOpen ? 0 : -1}
+                        aria-selected={isActive}
+                        onClick={() => {
+                          if (opt.value !== sortBy) {
+                            setSortBy(opt.value);
+                            triggerSkeletonHandoff();
+                          }
+                          setIsSortOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-all duration-150 cursor-pointer ${
+                          isActive
+                            ? 'bg-[#10352C] text-[#F7F4EF] shadow-xs'
+                            : 'text-[#10352C] hover:bg-[#F7F4EF]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                              isActive ? 'bg-[#C5A059]' : 'bg-[#D6C7B2]'
+                            }`}
+                          />
+                          <span className="text-[11px] font-mono uppercase tracking-wider truncate font-medium">
+                            {opt.label}
+                          </span>
+                        </div>
+                        {isActive ? (
+                          <Check className="w-3.5 h-3.5 text-[#C5A059] shrink-0" />
+                        ) : (
+                          <span className="text-[9px] font-mono uppercase tracking-widest text-[#8E8B82] shrink-0">
+                            {opt.hint}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -254,10 +483,10 @@ export function CatalogueView({ initialProducts = [] }) {
             </button>
           )}
 
-          {/* Silhouette Pills Horizontal Rail (Strictly No Ugly Scrollbar) */}
+          {/* 3. Silhouette Pills Horizontal Rail with Sliding Active Indicator */}
           <div
             ref={pillsContainerRef}
-            className="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar scroll-smooth select-none"
+            className="relative flex items-center gap-2 overflow-x-auto py-1 no-scrollbar scroll-smooth select-none"
             role="tablist"
             aria-label="Silhouette Filters"
             style={{
@@ -265,20 +494,40 @@ export function CatalogueView({ initialProducts = [] }) {
               msOverflowStyle: 'none',
             }}
           >
-            {SILHOUETTE_TABS.map((tab) => {
+            {glideStyle.ready && (
+              <span
+                aria-hidden="true"
+                style={{
+                  transform: `translate3d(${glideStyle.left}px, 0, 0)`,
+                  width: `${glideStyle.width}px`,
+                }}
+                className="pointer-events-none absolute top-1 left-0 h-9 rounded-full bg-[#10352C] shadow-xs transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none z-0"
+              />
+            )}
+            {SILHOUETTE_TABS.map((tab, tabIdx) => {
               const isActive = activeSilhouette === tab.id;
               return (
                 <button
                   key={tab.id}
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => {
-                    setActiveSilhouette(tab.id);
+                  ref={(el) => {
+                    tabRefs.current[tab.id] = el;
                   }}
-                  className={`h-9 px-4 rounded-full text-xs font-mono uppercase tracking-wider transition-all duration-200 shrink-0 cursor-pointer flex items-center gap-2 ${
+                  role="tab"
+                  tabIndex={isActive ? 0 : -1}
+                  aria-selected={isActive}
+                  onKeyDown={(e) => handleTabKeyDown(e, tabIdx)}
+                  onClick={() => {
+                    if (tab.id !== activeSilhouette) {
+                      setActiveSilhouette(tab.id);
+                      triggerSkeletonHandoff();
+                    }
+                  }}
+                  className={`relative z-10 h-9 px-4 rounded-full text-xs font-mono uppercase tracking-wider transition-colors duration-200 shrink-0 cursor-pointer flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A059] ${
                     isActive
-                      ? 'bg-[#10352C] text-[#F7F4EF] shadow-xs ring-1 ring-[#10352C]'
-                      : 'bg-[#FAF8F5] hover:bg-white text-[#5A5D64] hover:text-[#10352C] border border-[#E2D7C7] hover:border-[#C5A059]/60'
+                      ? glideStyle.ready
+                        ? 'text-[#F7F4EF]'
+                        : 'bg-[#10352C] text-[#F7F4EF] shadow-xs'
+                      : 'bg-[#FAF8F5]/80 hover:bg-white text-[#5A5D64] hover:text-[#10352C] border border-[#E2D7C7] hover:border-[#C5A059]/60'
                   }`}
                 >
                   <span className="whitespace-nowrap">{tab.label}</span>
@@ -365,10 +614,39 @@ export function CatalogueView({ initialProducts = [] }) {
         </div>
       </section>
 
-      {/* Product Grid or Empty State */}
-      {filteredProducts.length > 0 ? (
+      {/* 2. Skeleton Handoff -> Product Grid or Empty State */}
+      {isTransitioning ? (
         <div
+          aria-hidden="true"
           className={`grid gap-6 sm:gap-8 ${
+            gridColumns === '2'
+              ? 'grid-cols-1 md:grid-cols-2'
+              : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
+          }`}
+        >
+          {(gridColumns === '2' ? [0, 1, 2, 3] : [0, 1, 2, 3, 4, 5]).map((n) => (
+            <div key={n} className="rounded-sm border border-[#E8DED0] bg-[#F7F4EF] overflow-hidden">
+              <div className="relative w-full aspect-[4/3] skeleton-shimmer border-b border-[#E8DED0]">
+                <div className="absolute top-4 left-4 h-6 w-16 rounded-sm bg-white/70" />
+              </div>
+              <div className="p-6 sm:p-7 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="h-3 w-24 rounded-xs skeleton-shimmer" />
+                  <div className="h-3 w-16 rounded-xs skeleton-shimmer" />
+                </div>
+                <div className="h-6 w-3/4 rounded-xs skeleton-shimmer" />
+                <div className="h-4 w-full rounded-xs skeleton-shimmer" />
+                <div className="pt-3 border-t border-[#E8DED0]/60 flex items-center justify-between">
+                  <div className="h-4 w-20 rounded-xs skeleton-shimmer" />
+                  <div className="h-7 w-24 rounded-full skeleton-shimmer" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredProducts.length > 0 ? (
+        <div
+          className={`content-handoff-in grid gap-6 sm:gap-8 ${
             gridColumns === '2'
               ? 'grid-cols-1 md:grid-cols-2'
               : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
@@ -377,38 +655,49 @@ export function CatalogueView({ initialProducts = [] }) {
           {filteredProducts.map((item) => {
             const displayName = item.workingName || item.name || item.title;
             const appearanceList = item.observedAppearance || item.observedFinishes || [];
+            const isFav = favourites.includes(item.sku);
 
             return (
-              <article
-                key={item.sku}
-                className="group bg-[#F7F4EF] rounded-sm border border-[#E8DED0] hover:border-[#10352C]/40 luxury-card-hover flex flex-col justify-between overflow-hidden shadow-2xs transition-all duration-300"
-              >
-                {/* Product Packshot Window */}
-                <Link
-                  href={`/products/${item.slug}`}
-                  className="relative block w-full aspect-[4/3] bg-[#FAF8F5] overflow-hidden border-b border-[#E8DED0]"
+              <VelocityTiltCard key={item.sku} className="h-full">
+                <article
+                  className="group h-full bg-[#F7F4EF] rounded-sm border border-[#E8DED0] hover:border-[#10352C]/40 luxury-card-hover flex flex-col justify-between overflow-hidden shadow-2xs transition-all duration-300"
                 >
-                  <div className="absolute top-4 left-4 z-10 flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-mono px-3 py-1 rounded-sm bg-[#10352C] text-[#F7F4EF] font-medium shadow-xs">
-                      {item.sku}
-                    </span>
-                    {item.is3DEnabled && (
-                      <span className="text-xs font-mono px-2.5 py-1 rounded-sm bg-white/95 text-[#10352C] border border-[#E8DED0] flex items-center gap-1 shadow-xs">
-                        <Sparkles className="w-3 h-3 text-[#C5A059]" /> 3D Prototype
+                  {/* Product Packshot Window */}
+                  <div className="relative w-full aspect-[4/3] bg-[#FAF8F5] overflow-hidden border-b border-[#E8DED0]">
+                    <div className="absolute top-4 left-4 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
+                      <span className="text-xs font-mono px-3 py-1 rounded-sm bg-[#10352C] text-[#F7F4EF] font-medium shadow-xs">
+                        {item.sku}
                       </span>
-                    )}
-                  </div>
+                      {item.is3DEnabled && (
+                        <span className="text-xs font-mono px-2.5 py-1 rounded-sm bg-white/95 text-[#10352C] border border-[#E8DED0] flex items-center gap-1 shadow-xs">
+                          <Sparkles className="w-3 h-3 text-[#C5A059]" /> 3D Prototype
+                        </span>
+                      )}
+                    </div>
 
-                  <div className="relative w-full h-full p-6 flex items-center justify-center">
-                    <Image
-                      src={item.heroImage}
-                      alt={`${displayName} — ${item.sku} authentic catalogue packshot`}
-                      fill
-                      sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                      className="object-contain p-4 group-hover:scale-105 transition-transform duration-500 ease-[var(--ease-luxury)]"
-                    />
+                    {/* 10. Liquid Heart Favourite Toggle */}
+                    <div className="absolute top-3.5 right-3.5 z-20">
+                      <LiquidHeartButton
+                        sku={item.sku}
+                        label={displayName}
+                        isFavourite={isFav}
+                        onToggle={toggleFavourite}
+                      />
+                    </div>
+
+                    <Link
+                      href={`/products/${item.slug}`}
+                      className="relative block w-full h-full p-6"
+                    >
+                      <Image
+                        src={item.heroImage}
+                        alt={`${displayName} — ${item.sku} authentic catalogue packshot`}
+                        fill
+                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                        className="object-contain p-4 group-hover:scale-105 transition-transform duration-500 ease-[var(--ease-luxury)]"
+                      />
+                    </Link>
                   </div>
-                </Link>
 
                 {/* Product Details & Actions */}
                 <div className="p-6 sm:p-7 flex-1 flex flex-col justify-between space-y-4">
@@ -470,6 +759,7 @@ export function CatalogueView({ initialProducts = [] }) {
                   </div>
                 </div>
               </article>
+              </VelocityTiltCard>
             );
           })}
         </div>

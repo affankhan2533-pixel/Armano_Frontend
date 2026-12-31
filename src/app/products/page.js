@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getProducts } from '@/lib/data';
 import { CatalogueView } from '@/components/catalogue/CatalogueView';
+import { ProductDiscoveryAssistant } from '@/components/catalogue/ProductDiscoveryAssistant';
 import { ShieldCheck, Phone, ArrowUpRight } from 'lucide-react';
 
 export const metadata = {
@@ -64,6 +65,9 @@ export default function ProductsPage() {
             </a>
           </div>
         </div>
+
+        {/* Deterministic Product Discovery Assistant */}
+        <ProductDiscoveryAssistant products={allProducts} />
 
         {/* Interactive Catalogue View (Search, Filters, Sort, Grid, Cards) */}
         <CatalogueView initialProducts={allProducts} />

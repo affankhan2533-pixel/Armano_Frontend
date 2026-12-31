@@ -1,6 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { SalesBriefPanel } from '@/components/admin/SalesBriefPanel';
+import { EmailAutomationPanel } from '@/components/admin/EmailAutomationPanel';
+import { HoldToConfirmButton } from '@/components/ui/MicroInteractions';
+import { evaluateLeadPriority } from '@/lib/admin/leadPriority';
 import {
   Lock,
   LogOut,
@@ -36,6 +40,107 @@ const STATUS_OPTIONS = [
 const SAMPLE_STATUSES = ['pending', 'in_sampling', 'sent', 'approved', 'revision_requested'];
 const QUOTATION_STATUSES = ['pending', 'drafting', 'sent', 'negotiation', 'approved', 'declined'];
 
+const IS_DEV = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_ADMIN_DEMO_PREVIEW === 'true';
+
+const DEMO_ADMIN = {
+  id: 'demo-local',
+  email: 'demo@local.preview',
+  full_name: 'Local Demo Preview',
+  role: 'super_admin',
+  isDemo: true,
+};
+
+const DEMO_ENQUIRIES = [
+  {
+    id: 'demo-1',
+    project_reference: 'RFQ-DEMO-001',
+    contact_person: 'Priya Sharma',
+    company_name: 'Aura Botanicals Pvt Ltd',
+    business_email: 'priya@example.com',
+    phone_number: '+91 9800000001',
+    product_sku: 'AR-009',
+    product_name: 'Quilted Grid Puffer Volume Pouch',
+    product_image: '/images/products/AR-009.png',
+    product_url: '/products/ar-009-quilted-grid-puffer-volume-pouch',
+    estimated_quantity: '25000',
+    material_preference: 'Quilted / Lofted Puffer',
+    branding_requirements: 'Metallic Foil Stamping',
+    hardware_closure: 'Champagne Gold Coil Zipper & Puller',
+    dimensions: '220 × 140 × 80 mm',
+    technical_requirements: 'Target Deadline: 2027-01-12\nLime green exterior with cream lining.',
+    enquiry_status: 'new',
+    sample_approval_status: 'pending',
+    quotation_status: 'pending',
+    assigned_admin_name: 'Unassigned',
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 'demo-2',
+    project_reference: 'RFQ-DEMO-002',
+    contact_person: 'Rohan Mehta',
+    company_name: 'Solace Beauty Co.',
+    business_email: 'rohan@example.com',
+    phone_number: '+91 9800000002',
+    product_sku: 'AR-002',
+    product_name: 'Two-Tone Contrast Base Vanity Pouch',
+    product_image: '/images/products/AR-002.png',
+    product_url: '/products/ar-002-two-tone-contrast-pouch',
+    estimated_quantity: '10000',
+    material_preference: 'Heavyweight Cotton Canvas / Woven',
+    branding_requirements: 'Blind Debossing',
+    hardware_closure: 'Dyed-to-Match Nylon Coil',
+    dimensions: '200 × 130 × 90 mm',
+    technical_requirements: 'Flexible Q2 launch timeline.',
+    enquiry_status: 'reviewing',
+    sample_approval_status: 'in_sampling',
+    quotation_status: 'drafting',
+    assigned_admin_name: 'Local Demo Preview',
+    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+  },
+  {
+    id: 'demo-3',
+    project_reference: 'RFQ-DEMO-003',
+    contact_person: 'Neha Kapoor',
+    company_name: 'Maison Verve Gifting',
+    business_email: 'neha@example.com',
+    phone_number: '+91 9800000003',
+    product_sku: 'AR-005',
+    product_name: 'Cylinder Barrel Pouch',
+    product_image: '/images/products/AR-005.png',
+    product_url: '/products/ar-005-cylinder-barrel-pouch',
+    estimated_quantity: '',
+    material_preference: '',
+    branding_requirements: '',
+    hardware_closure: '',
+    dimensions: '',
+    technical_requirements: 'Interested in custom blush gifting pouches — specs pending.',
+    enquiry_status: 'new',
+    sample_approval_status: 'pending',
+    quotation_status: 'pending',
+    assigned_admin_name: 'Unassigned',
+    created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
+  },
+];
+
+const DEMO_OVERVIEW = {
+  counts: { total: 3, new: 2, reviewing: 1, contacted: 0, qualified: 0, quotation_sent: 0, converted: 0 },
+  productCount: 13,
+  analytics: { pageViews: 0, productViews: 0, rfqStarted: 0, rfqSubmitted: 0, topProducts: [] },
+  recentAudit: [],
+};
+
+const DEMO_SETTINGS = {
+  business_name: 'ARMANO',
+  legal_entity_name: '[DEMO PREVIEW — NOT SAVED]',
+  contact_phone: '+91 8591897469',
+  contact_email: 'armanoindustries@gmail.com',
+  address: 'Sion-Dharavi Industrial Facility, Mumbai, Maharashtra, India',
+  operating_hours: 'Monday – Saturday, 10:00 AM – 7:00 PM IST',
+  gstin: '[OWNER CONFIRMATION REQUIRED]',
+  policy_status: 'Draft — Pending Legal & Owner Sign-Off',
+  notifications_enabled: false,
+};
+
 export function AdminDashboardClient({ initialAdmin }) {
   const [admin, setAdmin] = useState(initialAdmin);
   const [activeTab, setActiveTab] = useState('overview');
@@ -51,7 +156,30 @@ export function AdminDashboardClient({ initialAdmin }) {
   const [enquiries, setEnquiries] = useState([]);
   const [searchQ, setSearchQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState('all');
   const [sortOrder, setSortOrder] = useState('newest');
+
+  const visibleEnquiries = useMemo(() => {
+    const withPriority = (enquiries || []).map((row) => ({
+      row,
+      priority: evaluateLeadPriority(row),
+    }));
+
+    const filtered =
+      priorityFilter === 'all'
+        ? withPriority
+        : withPriority.filter(({ priority }) => priority.level === priorityFilter);
+
+    if (sortOrder === 'priority') {
+      return [...filtered].sort(
+        (a, b) =>
+          b.priority.rank - a.priority.rank ||
+          new Date(b.row.created_at).getTime() - new Date(a.row.created_at).getTime()
+      );
+    }
+
+    return filtered;
+  }, [enquiries, priorityFilter, sortOrder]);
 
   // Selected Manufacturing Passport Modal
   const [selectedPassport, setSelectedPassport] = useState(null);
@@ -66,6 +194,9 @@ export function AdminDashboardClient({ initialAdmin }) {
   const [whatsappDraft, setWhatsappDraft] = useState('');
   const [commFeedback, setCommFeedback] = useState('');
   const [sendingChannel, setSendingChannel] = useState('');
+  const [confirmEmailSend, setConfirmEmailSend] = useState(false);
+  const [emailConfigured, setEmailConfigured] = useState(null);
+  const [lastSentFingerprint, setLastSentFingerprint] = useState('');
 
   // Products State
   const [dbProducts, setDbProducts] = useState([]);
@@ -84,10 +215,15 @@ export function AdminDashboardClient({ initialAdmin }) {
 
   // Settings State
   const [settings, setSettings] = useState(null);
+  const [savedEmailAutomation, setSavedEmailAutomation] = useState(null);
+  const [emailConfigStatus, setEmailConfigStatus] = useState(null);
+  const [dataProvider, setDataProvider] = useState('none');
+  const [dataLoadError, setDataLoadError] = useState('');
   const [settingsMsg, setSettingsMsg] = useState('');
 
   const loadDashboardData = useCallback(async () => {
     if (!admin) return;
+    setDataLoadError('');
     try {
       const [ovRes, enqRes, prodRes, setRes] = await Promise.all([
         fetch('/api/admin/overview'),
@@ -105,7 +241,16 @@ export function AdminDashboardClient({ initialAdmin }) {
       if (ovData.success) setOverview(ovData.overview);
 
       const enqData = await enqRes.json();
-      if (enqData.success) setEnquiries(enqData.enquiries || []);
+      if (!enqRes.ok || !enqData.success) {
+        setEnquiries([]);
+        setDataLoadError(enqData.provider === 'none' ? 'Database is not configured. Connect the selected data provider to view real enquiries.' : 'Could not load enquiries. Please retry.');
+      }
+      if (enqData.success) {
+        setEnquiries(enqData.enquiries || []);
+        if (enqData.provider) setDataProvider(enqData.provider);
+      } else if (enqData.provider) {
+        setDataProvider(enqData.provider);
+      }
 
       const prodData = await prodRes.json();
       if (prodData.success) {
@@ -114,14 +259,21 @@ export function AdminDashboardClient({ initialAdmin }) {
       }
 
       const setData = await setRes.json();
-      if (setData.success) setSettings(setData.settings);
+      if (setData.success) {
+        setSettings(setData.settings);
+        if (setData.emailAutomation) setSavedEmailAutomation(setData.emailAutomation);
+        if (setData.emailConfigStatus) {
+          setEmailConfigStatus(setData.emailConfigStatus);
+          setEmailConfigured(Boolean(setData.emailConfigStatus.ready));
+        }
+      }
     } catch {
-      // handled gracefully
+      setDataLoadError('Could not load dashboard data. Please retry.');
     }
   }, [admin, statusFilter, searchQ, sortOrder]);
 
   useEffect(() => {
-    if (!admin) return;
+    if (!admin || admin.isDemo) return;
     let active = true;
     const timer = setTimeout(() => {
       if (active) {
@@ -158,11 +310,23 @@ export function AdminDashboardClient({ initialAdmin }) {
     }
   };
 
+  const handleEnterDemo = () => {
+    if (!IS_DEV) return;
+    setAdmin(DEMO_ADMIN);
+    setOverview(DEMO_OVERVIEW);
+    setEnquiries(DEMO_ENQUIRIES);
+    setSettings(DEMO_SETTINGS);
+    setActiveTab('enquiries');
+  };
+
   const handleLogout = async () => {
-    await fetch('/api/admin/logout', { method: 'POST' });
+    if (!admin?.isDemo) {
+      await fetch('/api/admin/logout', { method: 'POST' });
+    }
     setAdmin(null);
     setOverview(null);
     setEnquiries([]);
+    setSelectedPassport(null);
   };
 
   const openPassport = async (item) => {
@@ -173,18 +337,31 @@ export function AdminDashboardClient({ initialAdmin }) {
     setEmailDraft(item.email_draft || '');
     setWhatsappDraft(item.whatsapp_draft || '');
 
+    if (admin?.isDemo) {
+      setPassportNotes([]);
+      setEmailConfigured(false);
+      setConfirmEmailSend(false);
+      setLastSentFingerprint('');
+      return;
+    }
+
+    setConfirmEmailSend(false);
+    setLastSentFingerprint('');
     const [detailRes, commRes] = await Promise.all([
       fetch(`/api/admin/enquiries/${item.id}`),
       fetch(`/api/admin/enquiries/${item.id}/communicate`),
     ]);
-    const data = await detailRes.json();
-    if (data.success) {
+    const data = await detailRes.json().catch(() => null);
+    if (data?.success) {
       setSelectedPassport(data.project);
       setPassportNotes(data.notes || []);
       setEmailDraft(data.project.email_draft || '');
       setWhatsappDraft(data.project.whatsapp_draft || '');
     }
     const commData = await commRes.json().catch(() => null);
+    if (commData && typeof commData.emailConfigured === 'boolean') {
+      setEmailConfigured(commData.emailConfigured);
+    }
     if (commData?.success) {
       setCommLogs(commData.logs || []);
     }
@@ -192,6 +369,26 @@ export function AdminDashboardClient({ initialAdmin }) {
 
   const handleSendSmartLead = async (channel) => {
     if (!selectedPassport || sendingChannel) return;
+
+    if (channel === 'whatsapp' && !selectedPassport.whatsapp_consent) {
+      setCommFeedback('WhatsApp disabled: buyer did not opt in.');
+      return;
+    }
+
+    if (channel === 'email') {
+      const fingerprint = `${selectedPassport.id}|${emailSubject.trim()}|${emailDraft.trim()}`;
+      if (fingerprint === lastSentFingerprint) {
+        setCommFeedback('Duplicate send prevented: this exact email draft was already submitted.');
+        setConfirmEmailSend(false);
+        return;
+      }
+      if (admin?.isDemo) {
+        setCommFeedback('Email not configured (Local Demo Preview — no real email sent).');
+        setConfirmEmailSend(false);
+        return;
+      }
+    }
+
     setCommFeedback('');
     setSendingChannel(channel);
     const idempotencyKey = `${selectedPassport.id}-${channel}-${Date.now()}`;
@@ -206,20 +403,37 @@ export function AdminDashboardClient({ initialAdmin }) {
           idempotency_key: idempotencyKey,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!data) {
+        setCommFeedback(
+          res.status === 404
+            ? 'Endpoint not found (/api/admin/enquiries/[id]/communicate). Restart your server and verify deployment.'
+            : `Delivery failed with HTTP ${res.status}.`
+        );
+        return;
+      }
+      if (typeof data.emailConfigured === 'boolean') {
+        setEmailConfigured(data.emailConfigured);
+      }
       if (data.log) {
         setCommLogs((prev) => [data.log, ...prev]);
       }
       if (channel === 'whatsapp' && data.waMeUrl) {
         window.open(data.waMeUrl, '_blank', 'noopener,noreferrer');
         setCommFeedback('WhatsApp Click-to-Chat draft opened and logged.');
-      } else if (data.success) {
+      } else if (res.ok && data.success) {
+        setLastSentFingerprint(`${selectedPassport.id}|${emailSubject.trim()}|${emailDraft.trim()}`);
+        setConfirmEmailSend(false);
         setCommFeedback('Email sent and logged successfully.');
+      } else if (data.code === 'EMAIL_NOT_CONFIGURED') {
+        setConfirmEmailSend(false);
+        setCommFeedback('Email not configured. Set RESEND_API_KEY, RFQ_FROM_EMAIL, and ENABLE_PRODUCTION_EMAIL=true.');
       } else {
-        setCommFeedback(data.reason || data.error || 'Message could not be dispatched.');
+        setConfirmEmailSend(false);
+        setCommFeedback(data.reason || data.error || `Message could not be dispatched (HTTP ${res.status}).`);
       }
-    } catch {
-      setCommFeedback('Network error while dispatching message.');
+    } catch (err) {
+      setCommFeedback(`Network error while dispatching message: ${err?.message || 'connection failed'}.`);
     } finally {
       setSendingChannel('');
     }
@@ -384,61 +598,87 @@ export function AdminDashboardClient({ initialAdmin }) {
               <span>{loginLoading ? 'Verifying...' : 'Sign In to Admin Desk'}</span>
             </button>
           </form>
+
+          {IS_DEV && (
+            <div className="pt-4 border-t border-[#E8D5B5]/80 space-y-2 text-center">
+              <p className="text-[11px] font-mono text-[#5A5D64]">
+                Local development preview (sample data only, no DB required):
+              </p>
+              <button
+                type="button"
+                onClick={handleEnterDemo}
+                className="w-full py-2.5 rounded-sm border border-[#C5A059] bg-[#FBF9F5] hover:bg-[#F3EFE6] text-[#0A261D] text-xs font-mono uppercase tracking-wider font-semibold cursor-pointer transition-colors"
+              >
+                Open Local Demo Preview (Dev Only)
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-[#FBF9F5] text-[#121316] py-8 sm:py-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Top Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#E8D5B5]">
-          <div>
-            <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#8C6F34] block">
-              ARMANO Admin • {admin.role}
-            </span>
-            <h1 className="text-2xl sm:text-3xl font-serif text-[#0A261D]">
-              Manufacturing Desk &amp; Passport Control
-            </h1>
-            <p className="text-xs text-[#5A5D64] mt-0.5">
-              Signed in as {admin.full_name} ({admin.email})
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-sm border border-[#E8D5B5] bg-white hover:bg-[#F3EFE6] text-xs font-mono uppercase tracking-wider text-[#0A261D] self-start sm:self-auto cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5 text-[#8C6F34]" />
-            <span>Sign Out</span>
-          </button>
-        </div>
+  const navigation = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'enquiries', label: 'Enquiries', icon: ClipboardList },
+    { id: 'products', label: 'Products', icon: Package },
+    { id: 'settings', label: 'Business Settings', icon: Settings },
+    { id: 'audit', label: 'Analytics & Audit', icon: Shield },
+  ];
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-[#E8D5B5] pb-4">
-          {[
-            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-            { id: 'enquiries', label: 'Enquiries & Passports', icon: ClipboardList },
-            { id: 'products', label: 'Products', icon: Package },
-            { id: 'settings', label: 'Business Settings', icon: Settings },
-            { id: 'audit', label: 'Analytics & Audit', icon: Shield },
-          ].map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveTab(id)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-sm text-xs font-mono uppercase tracking-wider border transition-colors cursor-pointer ${
-                activeTab === id
-                  ? 'bg-[#0A261D] text-[#FBF9F5] border-[#0A261D]'
-                  : 'bg-white text-[#121316] border-[#E8D5B5] hover:border-[#C5A059]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 text-[#C5A059]" />
-              <span>{label}</span>
-            </button>
-          ))}
+  return (
+    <div className="min-h-screen bg-[#F4F6F4] text-[#172820] lg:flex">
+      <aside className="shrink-0 bg-[#0A261D] text-[#FBF9F5] lg:w-64 lg:min-h-screen">
+        <div className="lg:sticky lg:top-0 p-4 lg:p-5">
+          <div className="flex items-center gap-3 pb-4 lg:pb-7">
+            <div className="grid h-10 w-10 place-items-center rounded-lg border border-[#C5A059]/50 text-xl font-serif text-[#E8C785]">A</div>
+            <div>
+              <div className="font-serif text-xl tracking-wide">ARMANO</div>
+              <div className="text-[11px] text-[#D9C5A0]">Operations workspace</div>
+            </div>
+          </div>
+          <nav aria-label="Admin navigation" className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+            {navigation.map(({ id, label, icon: Icon }) => (
+              <button key={id} type="button" aria-current={activeTab === id ? 'page' : undefined}
+                onClick={() => setActiveTab(id)}
+                className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${activeTab === id ? 'bg-white/15 text-white' : 'text-[#DBE5DF] hover:bg-white/10'}`}>
+                <Icon className={`h-4 w-4 ${activeTab === id ? 'text-[#E8C785]' : 'text-[#B8C9BE]'}`} />
+                {label}
+              </button>
+            ))}
+          </nav>
         </div>
+      </aside>
+      <div className="min-w-0 flex-1">
+        <header className="border-b border-[#DCE4DE] bg-white px-4 py-4 sm:px-7 lg:px-9">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs text-[#586B60]">ARMANO / Workspace</p>
+              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#0A261D]">{navigation.find((item) => item.id === activeTab)?.label}</h1>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="text-right">
+                <p className="text-sm font-medium">{admin.full_name}</p>
+                <p className="text-xs text-[#586B60]">{admin.isDemo ? 'Local preview' : admin.role}</p>
+              </div>
+              <button type="button" onClick={handleLogout} className="rounded-lg border border-[#DCE4DE] px-3 py-2 text-sm hover:bg-[#F4F6F4]">
+                {admin.isDemo ? 'Exit preview' : 'Sign out'}
+              </button>
+            </div>
+          </div>
+        </header>
+        <div className="space-y-6 p-4 sm:p-7 lg:p-9">
+          {admin.isDemo && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              Local preview · Sample data only. Changes are not saved.
+            </div>
+          )}
+          {dataLoadError && (
+            <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 flex flex-wrap items-center justify-between gap-3">
+              <span>{dataLoadError}</span>
+              <button type="button" onClick={loadDashboardData} className="rounded-md border border-amber-400 px-3 py-1.5 font-medium">Retry</button>
+            </div>
+          )}
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
@@ -462,6 +702,19 @@ export function AdminDashboardClient({ initialAdmin }) {
                 </span>
               </div>
             ))}
+          </div>
+        )}
+
+        {activeTab === 'overview' && (
+          <button type="button" onClick={() => setActiveTab('enquiries')} className="rounded-md bg-[#0A261D] px-4 py-2.5 text-sm font-medium text-white">
+            View enquiries
+          </button>
+        )}
+
+        {dataLoadError && (
+          <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 flex flex-wrap items-center justify-between gap-3">
+            <span>{dataLoadError}</span>
+            <button type="button" onClick={loadDashboardData} className="rounded-md border border-amber-400 px-3 py-1.5 font-medium">Retry</button>
           </div>
         )}
 
@@ -491,11 +744,24 @@ export function AdminDashboardClient({ initialAdmin }) {
                   ))}
                 </select>
                 <select
+                  aria-label="Filter by lead priority"
+                  value={priorityFilter}
+                  onChange={(e) => setPriorityFilter(e.target.value)}
+                  className="px-3 py-2 text-xs bg-white border border-[#E8D5B5] rounded-sm font-mono uppercase"
+                >
+                  <option value="all">All Priorities</option>
+                  <option value="High">High</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Needs Details">Needs Details</option>
+                </select>
+                <select
+                  aria-label="Sort enquiries"
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value)}
                   className="px-3 py-2 text-xs bg-white border border-[#E8D5B5] rounded-sm font-mono uppercase"
                 >
                   <option value="newest">Newest First</option>
+                  <option value="priority">Highest Priority</option>
                   <option value="oldest">Oldest First</option>
                 </select>
               </div>
@@ -509,53 +775,71 @@ export function AdminDashboardClient({ initialAdmin }) {
               </a>
             </div>
 
-            <div className="bg-white border border-[#E8D5B5] rounded-sm overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#F3EFE6] text-[#0A261D] font-mono uppercase border-b border-[#E8D5B5]">
-                  <tr>
-                    <th className="p-3">Reference</th>
-                    <th className="p-3">Customer</th>
-                    <th className="p-3">Company</th>
-                    <th className="p-3">Product</th>
-                    <th className="p-3">Quantity</th>
-                    <th className="p-3">Date</th>
-                    <th className="p-3">Status</th>
-                    <th className="p-3">Assigned</th>
-                    <th className="p-3">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E8D5B5]/60">
-                  {enquiries.length === 0 ? (
+            {visibleEnquiries.length > 0 && (
+              <div className="hidden overflow-x-auto rounded-xl border border-[#DCE4DE] bg-white lg:block">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-[#F2F5F2] text-xs text-[#586B60]">
                     <tr>
-                      <td colSpan={9} className="p-8 text-center text-[#5A5D64]">
-                        No enquiries recorded yet.
-                      </td>
+                      {['Reference', 'Customer', 'Product', 'Quantity', 'Status', 'Priority', ''].map((label, index) => (
+                        <th key={index} scope="col" className="px-4 py-3 font-medium">{label || <span className="sr-only">Action</span>}</th>
+                      ))}
                     </tr>
-                  ) : (
-                    enquiries.map((row) => (
-                      <tr key={row.id} className="hover:bg-[#FBF9F5]">
-                        <td className="p-3 font-mono font-semibold text-[#0A261D]">{row.project_reference}</td>
-                        <td className="p-3">{row.contact_person}</td>
-                        <td className="p-3 font-medium">{row.company_name}</td>
-                        <td className="p-3">{row.product_sku}</td>
-                        <td className="p-3">{row.estimated_quantity}</td>
-                        <td className="p-3 font-mono">{new Date(row.created_at).toLocaleDateString()}</td>
-                        <td className="p-3 font-mono uppercase text-[11px]">{row.enquiry_status.replace('_', ' ')}</td>
-                        <td className="p-3">{row.assigned_admin_name || 'Unassigned'}</td>
-                        <td className="p-3">
-                          <button
-                            type="button"
-                            onClick={() => openPassport(row)}
-                            className="px-2.5 py-1 rounded-xs bg-[#0A261D] text-[#FBF9F5] text-[11px] font-mono cursor-pointer"
-                          >
-                            Open Passport
-                          </button>
+                  </thead>
+                  <tbody className="divide-y divide-[#E3E9E4]">
+                    {visibleEnquiries.map(({ row, priority }) => (
+                      <tr key={row.id} className="hover:bg-[#F8FAF8]">
+                        <td className="whitespace-nowrap px-4 py-4 font-mono text-xs text-[#486354]">{row.project_reference}</td>
+                        <td className="px-4 py-4">
+                          <div className="font-medium text-[#0A261D]">{row.company_name || 'Company not specified'}</div>
+                          <div className="mt-0.5 text-xs text-[#586B60]">{row.contact_person || 'Contact not specified'}</div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4">{row.product_sku || '—'}</td>
+                        <td className="px-4 py-4">{row.estimated_quantity || '—'}</td>
+                        <td className="px-4 py-4">
+                          <span className="rounded-full bg-[#EAF1EB] px-2.5 py-1 text-xs text-[#244C36]">{(row.enquiry_status || 'new').replaceAll('_', ' ')}</span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className={`rounded-full border px-2.5 py-1 text-xs ${priority.badgeClass}`}>{priority.level}</span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <button type="button" onClick={() => openPassport(row)} className="whitespace-nowrap rounded-md border border-[#DCE4DE] px-3 py-2 text-xs font-medium text-[#0A261D] hover:bg-[#EAF1EB]">View</button>
                         </td>
                       </tr>
-                    ))
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className={`grid grid-cols-1 gap-4 ${visibleEnquiries.length > 0 ? 'lg:hidden' : ''}`}>
+              {visibleEnquiries.length === 0 ? (
+                <div className="lg:col-span-2 xl:col-span-3 rounded-lg border border-[#E8D5B5] bg-white p-8">
+                  <h3 className="font-serif text-xl text-[#0A261D]">
+                    {dataLoadError ? 'Enquiries unavailable' : enquiries.length ? 'No matching enquiries' : 'No real enquiries yet'}
+                  </h3>
+                  <p className="mt-2 text-sm text-[#5A5D64]">
+                    {dataLoadError ? 'Retry after the data source is ready.' : enquiries.length ? 'Try clearing your filters.' : 'New RFQ submissions will appear here when recorded.'}
+                  </p>
+                  {enquiries.length > 0 && !dataLoadError && (
+                    <button type="button" onClick={() => { setSearchQ(''); setStatusFilter('all'); setPriorityFilter('all'); }} className="mt-4 text-sm font-medium text-[#0A261D] underline">Clear filters</button>
                   )}
-                </tbody>
-              </table>
+                </div>
+              ) : visibleEnquiries.map(({ row, priority }) => (
+                <article key={row.id} className="rounded-xl border border-[#E8D5B5] bg-white p-5 shadow-2xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs text-[#8C6F34]">{row.project_reference}</span>
+                    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${priority.badgeClass}`}>{priority.level}</span>
+                  </div>
+                  <h3 className="font-serif text-xl text-[#0A261D]">{row.company_name || 'Company not specified'}</h3>
+                  <p className="text-sm text-[#5A5D64]">{row.contact_person || 'Contact not specified'}</p>
+                  <div className="grid grid-cols-2 gap-3 border-y border-[#E8D5B5] py-3 text-sm">
+                    <div><span className="block text-xs text-[#5A5D64]">Product</span>{row.product_sku || '—'}</div>
+                    <div><span className="block text-xs text-[#5A5D64]">Quantity</span>{row.estimated_quantity || '—'}</div>
+                    <div><span className="block text-xs text-[#5A5D64]">Status</span>{(row.enquiry_status || 'new').replaceAll('_', ' ')}</div>
+                    <div><span className="block text-xs text-[#5A5D64]">Assigned</span>{row.assigned_admin_name || 'Unassigned'}</div>
+                  </div>
+                  <button type="button" onClick={() => openPassport(row)} className="w-full rounded-md bg-[#0A261D] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#164E3D]">View enquiry</button>
+                </article>
+              ))}
             </div>
           </div>
         )}
@@ -615,9 +899,11 @@ export function AdminDashboardClient({ initialAdmin }) {
           </div>
         )}
 
-        {/* TAB 4: BUSINESS SETTINGS */}
-        {activeTab === 'settings' && settings && (
-          <form onSubmit={saveSettings} className="max-w-2xl bg-white border border-[#E8D5B5] rounded-sm p-6 space-y-4 text-xs">
+        {/* TAB 4: BUSINESS SETTINGS & EMAIL AUTOMATION */}
+        {activeTab === 'settings' && (
+          <div className="max-w-3xl space-y-6">
+            {settings && (
+              <form onSubmit={saveSettings} className="bg-white border border-[#E8D5B5] rounded-sm p-6 space-y-4 text-xs">
             <h2 className="text-xl font-serif text-[#0A261D]">Verified Business &amp; Facility Settings</h2>
             {settingsMsg && (
               <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-sm flex items-center gap-2">
@@ -656,7 +942,30 @@ export function AdminDashboardClient({ initialAdmin }) {
             <button type="submit" className="px-6 py-2.5 rounded-sm bg-[#0A261D] text-[#FBF9F5] font-mono uppercase cursor-pointer">
               Save Business Settings
             </button>
-          </form>
+              </form>
+            )}
+
+            <EmailAutomationPanel
+              key={savedEmailAutomation ? 'loaded' : 'default'}
+              emailConfigured={Boolean(emailConfigStatus?.ready ?? emailConfigured)}
+              configStatus={emailConfigStatus}
+              initialSettings={savedEmailAutomation}
+              isDemo={Boolean(admin?.isDemo)}
+              onSave={async (emailAutomation) => {
+                const res = await fetch('/api/admin/settings', {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ emailAutomation }),
+                });
+                const data = await res.json().catch(() => null);
+                if (res.ok && data?.success) {
+                  setSavedEmailAutomation(data.emailAutomation || emailAutomation);
+                  return true;
+                }
+                return false;
+              }}
+            />
+          </div>
         )}
 
         {/* TAB 5: ANALYTICS & AUDIT */}
@@ -703,6 +1012,8 @@ export function AdminDashboardClient({ initialAdmin }) {
         )}
       </div>
 
+      </div>
+
       {/* MANUFACTURING PASSPORT DRAWER/MODAL */}
       {selectedPassport && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex justify-end">
@@ -713,7 +1024,7 @@ export function AdminDashboardClient({ initialAdmin }) {
                 <h2 className="text-2xl font-serif text-[#0A261D]">{selectedPassport.company_name}</h2>
                 <p className="text-xs text-[#5A5D64]">{selectedPassport.contact_person} • {selectedPassport.business_email} • {selectedPassport.phone_number}</p>
               </div>
-              <button type="button" onClick={() => setSelectedPassport(null)} aria-label="Close Passport" className="p-2 text-[#5A5D64] hover:text-[#0A261D] cursor-pointer">
+              <button type="button" onClick={() => setSelectedPassport(null)} aria-label="Close enquiry details" className="p-2 text-[#5A5D64] hover:text-[#0A261D] cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -759,37 +1070,91 @@ export function AdminDashboardClient({ initialAdmin }) {
               <div className="col-span-2"><strong>Notes:</strong> {selectedPassport.technical_requirements || 'None'}</div>
             </div>
 
+            {/* Deterministic Sales Brief Panel */}
+            <SalesBriefPanel key={selectedPassport.id} project={selectedPassport} />
+
             {/* Smart Lead Auto-Drafts & Send Controls */}
             <div className="p-4 border border-[#C5A059]/50 bg-[#F3EFE6]/40 rounded-sm space-y-4 text-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-serif text-[#0A261D]">Smart Lead Follow-Up Drafts</h3>
-                {commFeedback && <span className="font-mono text-[11px] text-[#0A261D]">{commFeedback}</span>}
+                {emailConfigured === false && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-mono text-[10px] uppercase tracking-wider font-semibold">
+                    Email not configured
+                  </span>
+                )}
               </div>
 
+              {commFeedback && (
+                <div
+                  role="status"
+                  className="p-2.5 rounded-sm bg-white border border-[#E8D5B5] text-[11px] font-mono text-[#0A261D]"
+                >
+                  {commFeedback}
+                </div>
+              )}
+
               <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white px-3 py-1.5 rounded-sm border border-[#E8D5B5]">
+                  <span>
+                    <strong className="font-mono uppercase text-[10px] text-[#5A5D64] mr-1.5">Recipient:</strong>
+                    <span className="font-mono text-[#0A261D]">{selectedPassport.business_email || 'No email on file'}</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-[#8C6F34]">POST /api/admin/enquiries/[id]/communicate</span>
+                </div>
                 <label className="block font-mono uppercase text-[10px] text-[#5A5D64]">Email Subject</label>
                 <input
                   type="text"
                   value={emailSubject}
-                  onChange={(e) => setEmailSubject(e.target.value)}
+                  onChange={(e) => {
+                    setEmailSubject(e.target.value);
+                    setConfirmEmailSend(false);
+                  }}
                   className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-sm text-xs"
                 />
                 <label className="block font-mono uppercase text-[10px] text-[#5A5D64]">Editable Email Draft</label>
                 <textarea
                   rows={6}
                   value={emailDraft}
-                  onChange={(e) => setEmailDraft(e.target.value)}
+                  onChange={(e) => {
+                    setEmailDraft(e.target.value);
+                    setConfirmEmailSend(false);
+                  }}
                   className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-sm text-xs font-sans"
                 />
-                <button
-                  type="button"
-                  disabled={sendingChannel === 'email' || !emailDraft.trim()}
-                  onClick={() => handleSendSmartLead('email')}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-sm bg-[#0A261D] text-[#FBF9F5] font-mono uppercase text-[11px] cursor-pointer disabled:opacity-50"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[#C5A059]" />
-                  <span>{sendingChannel === 'email' ? 'Sending...' : 'Send Email'}</span>
-                </button>
+
+                {!confirmEmailSend ? (
+                  <button
+                    type="button"
+                    disabled={sendingChannel === 'email' || !emailDraft.trim() || !selectedPassport.business_email}
+                    onClick={() => setConfirmEmailSend(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-sm bg-[#0A261D] text-[#FBF9F5] font-mono uppercase text-[11px] cursor-pointer disabled:opacity-50"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[#C5A059]" />
+                    <span>{sendingChannel === 'email' ? 'Sending...' : 'Send Email'}</span>
+                  </button>
+                ) : (
+                  <div className="p-3 rounded-sm bg-white border border-[#C5A059] space-y-2">
+                    <p className="text-[11px] text-[#0A261D]">
+                      Confirm sending this email to <strong>{selectedPassport.business_email}</strong>?
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <HoldToConfirmButton
+                        label={sendingChannel === 'email' ? 'Sending...' : 'Hold to Confirm Send'}
+                        doneLabel="Sent"
+                        disabled={sendingChannel === 'email'}
+                        onConfirm={() => handleSendSmartLead('email')}
+                      />
+                      <button
+                        type="button"
+                        disabled={sendingChannel === 'email'}
+                        onClick={() => setConfirmEmailSend(false)}
+                        className="px-3 py-1.5 rounded-sm border border-[#E8D5B5] bg-[#FBF9F5] text-[#5A5D64] font-mono uppercase text-[11px] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2 pt-3 border-t border-[#E8D5B5]">
@@ -817,7 +1182,39 @@ export function AdminDashboardClient({ initialAdmin }) {
 
               {commLogs.length > 0 && (
                 <div className="pt-3 border-t border-[#E8D5B5] space-y-1.5">
-                  <span className="font-mono uppercase text-[10px] text-[#5A5D64] block">Communication History</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono uppercase text-[10px] text-[#5A5D64] block">Communication History</span>
+                    {commLogs.some((cl) => cl.channel === 'email' && (cl.status === 'failed' || cl.status === 'blocked')) && (
+                      <button
+                        type="button"
+                        disabled={sendingChannel === 'retry' || admin?.isDemo}
+                        onClick={async () => {
+                          if (!selectedPassport || admin?.isDemo) return;
+                          setSendingChannel('retry');
+                          setCommFeedback('');
+                          try {
+                            const res = await fetch(`/api/admin/enquiries/${selectedPassport.id}/retry-emails`, { method: 'POST' });
+                            const data = await res.json().catch(() => null);
+                            if (res.ok && data?.success) {
+                              setCommFeedback(`Retry complete — admin: ${data.results.admin}, buyer: ${data.results.buyer}.`);
+                              const refreshRes = await fetch(`/api/admin/enquiries/${selectedPassport.id}/communicate`);
+                              const refreshData = await refreshRes.json().catch(() => null);
+                              if (refreshData?.success) setCommLogs(refreshData.logs || []);
+                            } else {
+                              setCommFeedback(data?.error || `Retry failed (HTTP ${res.status}).`);
+                            }
+                          } catch {
+                            setCommFeedback('Network error during retry.');
+                          } finally {
+                            setSendingChannel('');
+                          }
+                        }}
+                        className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-xs border border-[#C5A059] bg-white text-[#0A261D] hover:bg-[#F3EFE6] cursor-pointer disabled:opacity-50"
+                      >
+                        {sendingChannel === 'retry' ? 'Retrying...' : 'Retry Failed Auto-Emails'}
+                      </button>
+                    )}
+                  </div>
                   {commLogs.map((cl) => (
                     <div key={cl.id} className="p-2 bg-white border border-[#E8D5B5]/70 rounded-xs flex justify-between text-[11px]">
                       <span>

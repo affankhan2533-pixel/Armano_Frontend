@@ -3,8 +3,9 @@ import { Container } from '@/components/ui/Container';
 import { AlertTriangle, CheckCircle } from 'lucide-react';
 
 export const metadata = {
-  title: 'Cookie Policy (Draft — Pending Legal Review) | ARMANO Manufacturer Mumbai',
+  title: 'Cookie Policy (Draft — Pending Legal Review)',
   description: 'Audit-backed cookie and browser storage disclosure for the ARMANO B2B manufacturing platform.',
+  alternates: { canonical: '/cookie-policy' },
 };
 
 export default function CookiePolicyPage() {

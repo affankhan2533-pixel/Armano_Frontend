@@ -16,20 +16,49 @@ import { escapeHtml } from './validation.js';
  *    of transactional email never invalidates confirmed database persistence.
  */
 
+function sanitizeSubjectHeader(value) {
+  return String(value || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 220);
+}
+
+// Lightweight in-process idempotency guard to prevent duplicate automatic sends on retry
+const sentAutomaticKeys = new Set();
+
+export function hasAutomaticEmailBeenSent(idempotencyKey) {
+  return Boolean(idempotencyKey && sentAutomaticKeys.has(idempotencyKey));
+}
+
+function markAutomaticEmailSent(idempotencyKey) {
+  if (!idempotencyKey) return;
+  sentAutomaticKeys.add(idempotencyKey);
+  if (sentAutomaticKeys.size > 5000) {
+    const first = sentAutomaticKeys.values().next().value;
+    sentAutomaticKeys.delete(first);
+  }
+}
+
 /**
  * Dispatch procurement notification email for a saved RFQ
  * @param {object} rfqData - Validated and persisted RFQ data
  * @param {string} referenceNumber - Unique enquiry reference (e.g. RFQ-20261102-A1B2C3)
- * @returns {Promise<{ status: 'sent' | 'disabled' | 'failed', messageId?: string, reason?: string }>}
+ * @param {object} [options] - Optional { idempotencyKey, forceRetry, resendClient }
+ * @returns {Promise<{ status: 'sent' | 'disabled' | 'failed' | 'duplicate_skipped', messageId?: string, reason?: string }>}
  */
-export async function sendRfqNotificationEmail(rfqData, referenceNumber) {
+export async function sendRfqNotificationEmail(rfqData, referenceNumber, options = {}) {
   const apiKey = process.env.RESEND_API_KEY;
   const recipientEmail = process.env.RFQ_RECIPIENT_EMAIL;
   const fromEmail = process.env.RFQ_FROM_EMAIL;
   const isProductionEnabled = process.env.ENABLE_PRODUCTION_EMAIL === 'true';
+  const idempotencyKey = options.idempotencyKey || `auto-admin:${referenceNumber}`;
+
+  if (!options.forceRetry && hasAutomaticEmailBeenSent(idempotencyKey)) {
+    return {
+      status: 'duplicate_skipped',
+      reason: 'Duplicate admin notification prevented by idempotency key.',
+    };
+  }
 
   // Check 1: Is Resend API key configured?
-  if (!apiKey) {
+  if (!apiKey && !options.resendClient) {
     return {
       status: 'disabled',
       reason: 'RESEND_API_KEY is not configured in server environment.',
@@ -60,9 +89,12 @@ export async function sendRfqNotificationEmail(rfqData, referenceNumber) {
     };
   }
 
-  const resend = new Resend(apiKey);
+  const resend = options.resendClient || new Resend(apiKey);
 
-  const subject = `[New RFQ Draft] ${referenceNumber} — ${rfqData.product_sku}: ${rfqData.product_name} (${rfqData.company_name})`;
+  const subject = sanitizeSubjectHeader(
+    options.customSubject ||
+      `[New RFQ Draft] ${referenceNumber} — ${rfqData.product_sku}: ${rfqData.product_name} (${rfqData.company_name})`
+  );
 
   const quantityDisplay = rfqData.provisional_quantity === 'custom'
     ? `Custom / Bespoke Scope: ${escapeHtml(rfqData.custom_quantity || 'To be graded')}`
@@ -207,6 +239,7 @@ Direct Mumbai Manufacturing Desk
         { name: 'category', value: 'b2b_rfq' },
         { name: 'sku', value: rfqData.product_sku },
       ],
+      headers: { 'Idempotency-Key': idempotencyKey },
     });
 
     if (error) {
@@ -217,6 +250,7 @@ Direct Mumbai Manufacturing Desk
       };
     }
 
+    markAutomaticEmailSent(idempotencyKey);
     return {
       status: 'sent',
       messageId: data?.id,
@@ -234,12 +268,20 @@ Direct Mumbai Manufacturing Desk
  * Dispatch automatic acknowledgement receipt to the buyer after RFQ persistence.
  * Respects identical Resend domain & ENABLE_PRODUCTION_EMAIL safety gates.
  */
-export async function sendBuyerAcknowledgementEmail(rfqData, referenceNumber, projectReference) {
+export async function sendBuyerAcknowledgementEmail(rfqData, referenceNumber, projectReference, options = {}) {
   const apiKey = process.env.RESEND_API_KEY;
   const fromEmail = process.env.RFQ_FROM_EMAIL;
   const isProductionEnabled = process.env.ENABLE_PRODUCTION_EMAIL === 'true';
+  const idempotencyKey = options.idempotencyKey || `auto-buyer:${referenceNumber}`;
 
-  if (!apiKey || !fromEmail || fromEmail.trim() === '' || !isProductionEnabled) {
+  if (!options.forceRetry && hasAutomaticEmailBeenSent(idempotencyKey)) {
+    return {
+      status: 'duplicate_skipped',
+      reason: 'Duplicate buyer confirmation prevented by idempotency key.',
+    };
+  }
+
+  if ((!apiKey && !options.resendClient) || !fromEmail || fromEmail.trim() === '' || !isProductionEnabled) {
     return {
       status: 'disabled',
       reason: 'Outbound email disabled until RESEND_API_KEY, RFQ_FROM_EMAIL, and ENABLE_PRODUCTION_EMAIL=true are configured.',
@@ -250,8 +292,14 @@ export async function sendBuyerAcknowledgementEmail(rfqData, referenceNumber, pr
     return { status: 'disabled', reason: 'Missing buyer email.' };
   }
 
-  const resend = new Resend(apiKey);
-  const subject = `ARMANO Quotation Brief Received (${projectReference || referenceNumber})`;
+  const resend = options.resendClient || new Resend(apiKey);
+  const subject = sanitizeSubjectHeader(
+    options.customSubject || `ARMANO Quotation Brief Received (${projectReference || referenceNumber})`
+  );
+  const customBodyHtml = options.customBody
+    ? escapeHtml(options.customBody).replace(/\n/g, '<br>')
+    : null;
+  const customBodyText = options.customBody || null;
 
   const htmlContent = `
 <!DOCTYPE html>
@@ -264,7 +312,9 @@ export async function sendBuyerAcknowledgementEmail(rfqData, referenceNumber, pr
       <h1 style="margin:8px 0 0 0; font-size:22px; font-weight:normal;">Manufacturing Brief Recorded</h1>
     </div>
     <div style="padding:28px; font-size:14px; line-height:1.6; color:#4A4D53;">
-      <p style="margin-top:0;">Dear ${escapeHtml(rfqData.contact_person)},</p>
+      ${
+        customBodyHtml ||
+        `<p style="margin-top:0;">Dear ${escapeHtml(rfqData.contact_person)},</p>
       <p>Thank you for submitting your B2B manufacturing enquiry for <strong>${escapeHtml(rfqData.company_name)}</strong>. Our Mumbai atelier has logged your specifications for review.</p>
       <div style="background:#F3EFE6; border:1px solid #E8D5B5; padding:16px; border-radius:4px; margin:18px 0; font-size:13px;">
         <div><strong>Enquiry Reference:</strong> ${escapeHtml(referenceNumber)}</div>
@@ -272,7 +322,8 @@ export async function sendBuyerAcknowledgementEmail(rfqData, referenceNumber, pr
         <div><strong>Target Product:</strong> ${escapeHtml(rfqData.product_sku)} — ${escapeHtml(rfqData.product_name)}</div>
       </div>
       <p>Our team will follow up with counter-sampling timelines and commercial quotation guidance. For urgent factory-desk assistance, call <strong>+91 8591897469</strong>.</p>
-      <p style="margin-bottom:0;">Warm regards,<br><strong>ARMANO Manufacturing Desk</strong><br>Sion-Dharavi, Mumbai</p>
+      <p style="margin-bottom:0;">Warm regards,<br><strong>ARMANO Manufacturing Desk</strong><br>Sion-Dharavi, Mumbai</p>`
+      }
     </div>
   </div>
 </body>
@@ -284,9 +335,13 @@ export async function sendBuyerAcknowledgementEmail(rfqData, referenceNumber, pr
       to: [rfqData.business_email],
       subject,
       html: htmlContent,
-      text: `Dear ${rfqData.contact_person},\n\nThank you for contacting ARMANO regarding ${rfqData.product_sku} (${rfqData.product_name}).\nEnquiry Reference: ${referenceNumber}\nPassport: ${projectReference || referenceNumber}\n\nOur Mumbai manufacturing desk will review your brief and follow up shortly.\n\nWarm regards,\nARMANO Manufacturing Desk (+91 8591897469)`,
+      text:
+        customBodyText ||
+        `Dear ${rfqData.contact_person},\n\nThank you for contacting ARMANO regarding ${rfqData.product_sku} (${rfqData.product_name}).\nEnquiry Reference: ${referenceNumber}\nPassport: ${projectReference || referenceNumber}\n\nOur Mumbai manufacturing desk will review your brief and follow up shortly.\n\nWarm regards,\nARMANO Manufacturing Desk (+91 8591897469)`,
+      headers: { 'Idempotency-Key': idempotencyKey },
     });
     if (error) return { status: 'failed', reason: error.message };
+    markAutomaticEmailSent(idempotencyKey);
     return { status: 'sent', messageId: data?.id };
   } catch (err) {
     return { status: 'failed', reason: err.message };
@@ -309,12 +364,13 @@ export async function sendCustomAdminEmail({ to, subject, bodyText, referenceNum
   }
 
   const resend = new Resend(apiKey);
+  const safeSubject = sanitizeSubjectHeader(subject);
   const safeHtmlBody = escapeHtml(bodyText).replace(/\n/g, '<br>');
 
   const htmlContent = `
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
+<head><meta charset="utf-8"><title>${escapeHtml(safeSubject)}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background:#FBF9F5; color:#121316; padding:24px;">
   <div style="max-width:600px; margin:0 auto; background:#FFFFFF; border:1px solid #E8D5B5; border-radius:4px; overflow:hidden;">
     <div style="background:#0A261D; padding:20px 28px; color:#FBF9F5;">
@@ -332,7 +388,7 @@ export async function sendCustomAdminEmail({ to, subject, bodyText, referenceNum
       from: fromEmail,
       to: [to],
       replyTo: process.env.RFQ_RECIPIENT_EMAIL || fromEmail,
-      subject,
+      subject: safeSubject,
       html: htmlContent,
       text: bodyText,
     });

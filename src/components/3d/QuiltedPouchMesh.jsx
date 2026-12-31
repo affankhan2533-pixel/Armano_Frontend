@@ -7,7 +7,7 @@ import { getFabricMicroTexture } from './proceduralTextures';
 
 let cachedQuiltedGeometries = null;
 
-function getQuiltedPouchGeometries() {
+export function getQuiltedPouchGeometries() {
   if (cachedQuiltedGeometries) return cachedQuiltedGeometries;
 
   const baseWidth = 2.48;
@@ -320,6 +320,7 @@ export function QuiltedPouchMesh({
   const groupRef = useRef(null);
   const pullTabRef = useRef(null);
   const hasSignaledReadyRef = useRef(false);
+  const hasInitColorRef = useRef(false);
   const fabricTexture = useMemo(() => getFabricMicroTexture(), []);
   const geometries = getQuiltedPouchGeometries();
 
@@ -349,14 +350,10 @@ export function QuiltedPouchMesh({
 
   // Idle floating + smooth material colour lerping across slides without recreating geometry
   useFrame((_, delta) => {
-    if (!hasSignaledReadyRef.current) {
-      hasSignaledReadyRef.current = true;
-      onReady?.();
-    }
-
-    const damp = prefersReducedMotion ? 1 : Math.min(1, delta * 5.5);
     targetColorObj.set(activeColor);
     targetSheenObj.set(activeSheenColor);
+    const snap = !hasInitColorRef.current || prefersReducedMotion;
+    const damp = snap ? 1 : Math.min(1, delta * 5.5);
 
     const mats = [
       frontMatRef.current,
@@ -367,8 +364,19 @@ export function QuiltedPouchMesh({
     ];
     for (const mat of mats) {
       if (!mat) continue;
-      mat.color.lerp(targetColorObj, damp);
-      if (mat.sheenColor) mat.sheenColor.lerp(targetSheenObj, damp);
+      if (snap) {
+        mat.color.copy(targetColorObj);
+        if (mat.sheenColor) mat.sheenColor.copy(targetSheenObj);
+      } else {
+        mat.color.lerp(targetColorObj, damp);
+        if (mat.sheenColor) mat.sheenColor.lerp(targetSheenObj, damp);
+      }
+    }
+    hasInitColorRef.current = true;
+
+    if (!hasSignaledReadyRef.current) {
+      hasSignaledReadyRef.current = true;
+      onReady?.();
     }
 
     if (prefersReducedMotion || !groupRef.current) return;
@@ -394,7 +402,7 @@ export function QuiltedPouchMesh({
       dispose={null}
     >
       {/* 1. Front Quilted Panel */}
-      <mesh geometry={geometries.frontGeo} castShadow receiveShadow>
+      <mesh geometry={geometries.frontGeo}>
         <meshPhysicalMaterial
           ref={frontMatRef}
           roughness={activeRoughness}
@@ -408,7 +416,7 @@ export function QuiltedPouchMesh({
       </mesh>
 
       {/* 2. Back Quilted Panel */}
-      <mesh geometry={geometries.backGeo} castShadow receiveShadow>
+      <mesh geometry={geometries.backGeo}>
         <meshPhysicalMaterial
           ref={backMatRef}
           roughness={activeRoughness}
@@ -422,7 +430,7 @@ export function QuiltedPouchMesh({
       </mesh>
 
       {/* 3. Tailored Perimeter Piping Welts (Front & Back) */}
-      <mesh geometry={geometries.frontPipingGeo} castShadow>
+      <mesh geometry={geometries.frontPipingGeo}>
         <meshPhysicalMaterial
           ref={pipingFrontMatRef}
           roughness={Math.max(0.38, activeRoughness - 0.06)}
@@ -433,7 +441,7 @@ export function QuiltedPouchMesh({
         />
       </mesh>
 
-      <mesh geometry={geometries.backPipingGeo} castShadow>
+      <mesh geometry={geometries.backPipingGeo}>
         <meshPhysicalMaterial
           ref={pipingBackMatRef}
           roughness={Math.max(0.38, activeRoughness - 0.06)}
@@ -445,7 +453,7 @@ export function QuiltedPouchMesh({
       </mesh>
 
       {/* 4. Structured Wrap-Around Side Gusset & Standing Base */}
-      <mesh geometry={geometries.gussetGeo} castShadow receiveShadow>
+      <mesh geometry={geometries.gussetGeo}>
         <meshPhysicalMaterial
           ref={gussetMatRef}
           roughness={Math.min(1, activeRoughness + 0.04)}
@@ -459,7 +467,7 @@ export function QuiltedPouchMesh({
       </mesh>
 
       {/* 5. Champagne Gold Metallic Zipper Track */}
-      <mesh geometry={geometries.zipperGeo} castShadow>
+      <mesh geometry={geometries.zipperGeo}>
         <meshStandardMaterial
           color="#D4AF37"
           metalness={0.94}
@@ -469,7 +477,7 @@ export function QuiltedPouchMesh({
 
       {/* 6. Champagne Gold Zipper Slider & Puller Assembly (Authentic Left Edge Placement) */}
       <group position={[geometries.sliderX, geometries.sliderY, 0.012]}>
-        <mesh castShadow position={[0, 0, 0]}>
+        <mesh position={[0, 0, 0]}>
           <boxGeometry args={[0.068, 0.052, 0.054]} />
           <meshStandardMaterial
             color="#D4AF37"

@@ -7,6 +7,14 @@ import { MapPin, Phone, ShieldCheck, Factory, Scissors, Award, Users } from 'luc
 export const metadata = {
   title: 'About Our Factory & Heritage',
   description: 'Generational craftsmanship meets modern industrial assembly. Discover ARMANO’s direct B2B manufacturing facility in Sion-Dharavi, Mumbai, India.',
+  alternates: {
+    canonical: '/about',
+  },
+  openGraph: {
+    title: 'About Our Factory & Heritage | ARMANO Manufacturer Mumbai',
+    description: 'Generational craftsmanship meets modern industrial assembly. Discover ARMANO’s direct B2B manufacturing facility in Sion-Dharavi, Mumbai, India.',
+    url: '/about',
+  },
 };
 
 export default function AboutPage() {

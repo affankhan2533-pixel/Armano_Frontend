@@ -3,8 +3,9 @@
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { X, Shield } from 'lucide-react';
+import { Shield, X } from 'lucide-react';
 import { trackConsentGatedEvent } from '@/lib/analytics/trackEvent';
+import { SquashToggle } from '@/components/ui/MicroInteractions';
 
 const CONSENT_STORAGE_KEY = 'armano_consent_v1';
 
@@ -35,8 +36,20 @@ export function ConsentBanner() {
     }, 0);
 
     const handleOpenPrefs = () => {
+      try {
+        const saved = localStorage.getItem(CONSENT_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setAnalyticsEnabled(Boolean(parsed.analytics));
+        }
+      } catch {
+        // ignore storage errors
+      }
       setShowPreferences(true);
       setVisible(true);
+      window.setTimeout(() => {
+        document.getElementById('consent-analytics-toggle')?.focus();
+      }, 40);
     };
     window.addEventListener('armano:open-consent-preferences', handleOpenPrefs);
     return () => {
@@ -44,6 +57,19 @@ export function ConsentBanner() {
       window.removeEventListener('armano:open-consent-preferences', handleOpenPrefs);
     };
   }, []);
+
+  // Allow keyboard Escape to close the banner
+  useEffect(() => {
+    if (!visible) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setVisible(false);
+        setShowPreferences(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [visible]);
 
   // Optional aggregate analytics page view & product view on route changes (only if consented)
   useEffect(() => {
@@ -122,18 +148,18 @@ export function ConsentBanner() {
             <span className="font-mono text-[10px] uppercase text-[#8C6F34]">Required</span>
           </div>
 
-          <label className="flex items-center justify-between pt-2 border-t border-[#E8D5B5]/70 cursor-pointer">
+          <div className="flex items-center justify-between pt-2 border-t border-[#E8D5B5]/70 gap-3">
             <div>
               <strong className="block text-[#0A261D]">Aggregate Analytics</strong>
               <span className="text-[10px] text-[#5A5D64]">Anonymous page/SKU counts</span>
             </div>
-            <input
-              type="checkbox"
+            <SquashToggle
+              id="consent-analytics-toggle"
               checked={analyticsEnabled}
-              onChange={(e) => setAnalyticsEnabled(e.target.checked)}
-              className="w-4 h-4 accent-[#0A261D]"
+              onChange={setAnalyticsEnabled}
+              label="Toggle aggregate analytics consent"
             />
-          </label>
+          </div>
         </div>
       )}
 

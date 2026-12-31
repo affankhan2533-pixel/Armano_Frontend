@@ -4,8 +4,9 @@ import { Badge } from '@/components/ui/Badge';
 import { AlertTriangle } from 'lucide-react';
 
 export const metadata = {
-  title: 'Terms & Conditions (Draft Shell) | ARMANO Manufacturer Mumbai',
+  title: 'Terms & Conditions (Draft Shell)',
   description: 'Draft commercial B2B terms and conditions for manufacturing orders, counter-sampling, and production tolerances. Pending formal legal review.',
+  alternates: { canonical: '/terms-and-conditions' },
 };
 
 export default function TermsAndConditionsPage() {

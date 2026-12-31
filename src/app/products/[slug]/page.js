@@ -3,6 +3,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { getProducts, getProductBySlug, getRelatedProducts } from '@/lib/data';
 import { ProductGallery } from '@/components/product/ProductGallery';
+import { BrandLogoPreview } from '@/components/product/BrandLogoPreview';
 import { ArrowLeft, ArrowRight, Phone, ShieldCheck, Sliders, AlertTriangle } from 'lucide-react';
 
 /**
@@ -31,8 +32,11 @@ export async function generateMetadata({ params }) {
 
   const displayName = product.workingName || product.name || product.title;
 
+  const rawTitle = product.seo?.title || `${displayName} (${product.sku})`;
+  const cleanTitle = rawTitle.replace(/\s*\|\s*ARMANO.*$/i, '').trim();
+
   return {
-    title: product.seo?.title || `${displayName} (${product.sku}) | ARMANO Mumbai`,
+    title: cleanTitle,
     description: product.seo?.description || product.shortDescription || product.description,
     keywords: product.seo?.keywords,
     alternates: {
@@ -362,6 +366,13 @@ export default async function ProductDetailPage({ params }) {
             </div>
           </div>
         </div>
+
+        {/* Browser-Only Brand Logo Placement Preview */}
+        <BrandLogoPreview
+          sku={product.sku}
+          productName={displayName}
+          productImage={product.heroImage}
+        />
 
         {/* Related Products: Sourced from actual verified catalogue */}
         {relatedProducts.length > 0 && (

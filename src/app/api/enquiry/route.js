@@ -5,6 +5,7 @@ import { checkRfqRateLimit, extractClientIp } from '@/lib/server/rateLimiter';
 import { verifyTurnstileToken } from '@/lib/server/turnstile';
 import { getSupabaseServiceClient } from '@/lib/server/supabase';
 import { sendRfqNotificationEmail, sendBuyerAcknowledgementEmail } from '@/lib/server/email';
+import { loadEmailAutomationSettings, renderEmailTemplate } from '@/lib/server/emailAutomation';
 import { resolveProductContext, buildSmartLeadDrafts } from '@/lib/server/smartLead';
 
 export const dynamic = 'force-dynamic';
@@ -147,6 +148,7 @@ export async function POST(request) {
 
     // 7. Supabase Database Persistence (rfq_enquiries + ARMANO Manufacturing Passport + consent_records)
     const supabase = getSupabaseServiceClient();
+    let createdProjectId = null;
 
     if (!supabase) {
       // If Supabase credentials are not configured in environment
@@ -208,7 +210,7 @@ export async function POST(request) {
             ? rfqData.custom_quantity || 'Custom'
             : `${Number(rfqData.provisional_quantity).toLocaleString()} units`;
 
-        await supabase.from('manufacturing_projects').insert({
+        const { data: insertedProject } = await supabase.from('manufacturing_projects').insert({
           project_reference: projectReference,
           enquiry_id: insertedEnquiry?.id || null,
           company_name: rfqData.company_name,
@@ -240,7 +242,8 @@ export async function POST(request) {
               actor: 'Buyer Submission',
             },
           ],
-        });
+        }).select('id').single();
+        createdProjectId = insertedProject?.id || null;
 
         await supabase.from('consent_records').insert([
           {
@@ -278,20 +281,75 @@ export async function POST(request) {
       }
     }
 
-    // 8. Transactional Outbound Email Dispatch (Admin Notification + Buyer Acknowledgement)
+    // 8. Transactional Outbound Email Dispatch (respects saved business_settings.email_automation)
     // Critical Rule: A database-confirmed enquiry is NEVER failed merely because email fails.
+    const emailAutomation = await loadEmailAutomationSettings(supabase);
+    const templateVars = {
+      contact_name: rfqData.contact_person,
+      company_name: rfqData.company_name,
+      reference: referenceNumber,
+      sku: rfqData.product_sku,
+      product_name: rfqData.product_name,
+    };
+
     const [emailResult, buyerEmailResult] = await Promise.all([
-      sendRfqNotificationEmail(rfqData, referenceNumber),
-      sendBuyerAcknowledgementEmail(rfqData, referenceNumber, projectReference),
+      emailAutomation.admin_alert.enabled
+        ? sendRfqNotificationEmail(rfqData, referenceNumber, {
+            customSubject: renderEmailTemplate(emailAutomation.admin_alert.subject, templateVars),
+          })
+        : Promise.resolve({
+            status: 'disabled',
+            reason: 'Admin notification email is disabled in Email Automation Settings.',
+          }),
+      emailAutomation.confirmation.enabled
+        ? sendBuyerAcknowledgementEmail(rfqData, referenceNumber, projectReference, {
+            customSubject: renderEmailTemplate(emailAutomation.confirmation.subject, templateVars),
+            customBody: renderEmailTemplate(emailAutomation.confirmation.body, templateVars),
+          })
+        : Promise.resolve({
+            status: 'disabled',
+            reason: 'Buyer confirmation email is disabled in Email Automation Settings.',
+          }),
     ]);
 
-    // Update email status in database if client is available
+    // Update email status & log automatic delivery statuses in database (best-effort)
     if (supabase) {
       try {
         await supabase
           .from('rfq_enquiries')
           .update({ email_status: emailResult.status })
           .eq('reference_number', referenceNumber);
+
+        if (createdProjectId) {
+          const mapStatus = (st) => (st === 'sent' ? 'sent' : st === 'disabled' ? 'blocked' : 'failed');
+          await supabase.from('communication_logs').upsert(
+            [
+              {
+                project_id: createdProjectId,
+                channel: 'email',
+                recipient: process.env.RFQ_RECIPIENT_EMAIL || 'unconfigured-admin-inbox',
+                subject: `[New RFQ Draft] ${referenceNumber} — ${rfqData.product_sku}`,
+                message_body: emailResult.reason || 'Automatic admin notification dispatched.',
+                status: mapStatus(emailResult.status),
+                provider_message_id: emailResult.messageId || null,
+                sent_by_admin_name: 'System (Auto Notification)',
+                idempotency_key: `auto-admin:${referenceNumber}`,
+              },
+              {
+                project_id: createdProjectId,
+                channel: 'email',
+                recipient: rfqData.business_email,
+                subject: `ARMANO Quotation Brief Received (${projectReference})`,
+                message_body: buyerEmailResult.reason || 'Automatic buyer confirmation dispatched.',
+                status: mapStatus(buyerEmailResult.status),
+                provider_message_id: buyerEmailResult.messageId || null,
+                sent_by_admin_name: 'System (Auto Confirmation)',
+                idempotency_key: `auto-buyer:${referenceNumber}`,
+              },
+            ],
+            { onConflict: 'idempotency_key', ignoreDuplicates: true }
+          );
+        }
       } catch (updateErr) {
         console.warn('[EMAIL_STATUS_UPDATE_WARNING] Could not update email status:', updateErr.message);
       }

@@ -4,8 +4,9 @@ import { Badge } from '@/components/ui/Badge';
 import { AlertTriangle } from 'lucide-react';
 
 export const metadata = {
-  title: 'Privacy Policy (Draft Shell) | ARMANO Manufacturer Mumbai',
+  title: 'Privacy Policy (Draft Shell)',
   description: 'Draft statutory privacy policy framework aligned with the Indian Digital Personal Data Protection Act (DPDP Act, 2023). Pending formal legal review.',
+  alternates: { canonical: '/privacy-policy' },
 };
 
 export default function PrivacyPolicyPage() {
