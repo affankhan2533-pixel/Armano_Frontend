@@ -1,30 +1,58 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseServiceClient } from '@/lib/server/supabase';
+import { getMongoDb } from '@/lib/server/mongodb';
+import { recordAnalyticsEvent } from '@/lib/server/repositories';
+import { checkRateLimit } from '@/lib/server/rateLimiter';
 import { sanitizeString } from '@/lib/server/validation';
+import { verifySameOrigin } from '@/lib/server/adminAuth';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const ALLOWED_EVENTS = ['page_view', 'product_view', 'rfq_started', 'rfq_submitted'];
+const MAX_BYTES = 4 * 1024;
 
-/**
- * Privacy-Separated Aggregate Analytics Endpoint
- * - Stores ONLY aggregate event counts (path, product_sku, referrer_domain).
- * - NEVER stores IP addresses, user agents, cookies, or identifiable visitor data.
- */
 export async function POST(request) {
   try {
-    const body = await request.json().catch(() => null);
-    if (!body || !ALLOWED_EVENTS.includes(body.event_type)) {
-      return NextResponse.json({ ok: false }, { status: 400 });
+    if (!verifySameOrigin(request)) {
+      return NextResponse.json({ ok: false, error: 'Forbidden origin' }, { status: 403 });
     }
 
-    const supabase = getSupabaseServiceClient();
-    if (!supabase) {
+    const contentLength = request.headers.get('content-length');
+    if (contentLength && parseInt(contentLength, 10) > MAX_BYTES) {
+      return NextResponse.json({ ok: false, error: 'Payload too large' }, { status: 413 });
+    }
+
+    const rl = await checkRateLimit(request, {
+      namespace: 'analytics',
+      maxRequests: 120,
+      windowSeconds: 60,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json({ ok: false, error: 'Rate limit exceeded' }, { status: 429 });
+    }
+
+    const raw = await request.text().catch(() => '');
+    if (Buffer.byteLength(raw, 'utf8') > MAX_BYTES) {
+      return NextResponse.json({ ok: false, error: 'Payload too large' }, { status: 413 });
+    }
+
+    let body = null;
+    try {
+      body = raw ? JSON.parse(raw) : null;
+    } catch {
+      body = null;
+    }
+
+    if (!body || !ALLOWED_EVENTS.includes(body.event_type)) {
+      return NextResponse.json({ ok: false, error: 'Invalid event_type' }, { status: 400 });
+    }
+
+    const db = await getMongoDb();
+    if (!db) {
       return NextResponse.json({ ok: true, recorded: false });
     }
 
-    await supabase.from('analytics_events').insert({
+    await recordAnalyticsEvent(db, {
       event_type: body.event_type,
       path: sanitizeString(body.path || '/', 200),
       product_sku: body.product_sku ? sanitizeString(body.product_sku, 50) : null,
@@ -32,7 +60,8 @@ export async function POST(request) {
     });
 
     return NextResponse.json({ ok: true, recorded: true });
-  } catch {
-    return NextResponse.json({ ok: false }, { status: 200 });
+  } catch (err) {
+    console.error('[ANALYTICS_ERROR]', err.message);
+    return NextResponse.json({ ok: false, error: 'Failed to record analytics' }, { status: 500 });
   }
 }

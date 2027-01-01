@@ -3,7 +3,10 @@ import Link from 'next/link';
 import { Container } from '@/components/ui/Container';
 import { Badge } from '@/components/ui/Badge';
 import { RFQForm } from '@/components/forms/RFQForm';
-import { MapPin, Phone, Mail, Clock, Info } from 'lucide-react';
+import { getDropdownOptions, getProducts } from '@/lib/data';
+import { MapPin, Phone, Mail, Clock, Info, Upload, ArrowRight } from 'lucide-react';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Direct Factory Quotation & Technical RFQ Desk',
@@ -18,7 +21,11 @@ export const metadata = {
   },
 };
 
-export default function ContactPage() {
+export default async function ContactPage() {
+  const [catalogueProducts, dropdownOptions] = await Promise.all([
+    getProducts(),
+    getDropdownOptions(),
+  ]);
   return (
     <div className="py-12 sm:py-20 bg-[#F7F4EF] text-[#242424]">
       <Container>
@@ -111,6 +118,25 @@ export default function ContactPage() {
               </div>
             </div>
 
+            {/* Custom Client Design Callout */}
+            <div className="p-5 bg-[#0A261D] text-[#FBF9F5] rounded-sm border border-[#C5A059]/40 space-y-2.5 text-xs">
+              <div className="flex items-center gap-2 font-mono uppercase tracking-wider text-[10px] text-[#C5A059]">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Custom Client Design &amp; Tech-Packs</span>
+              </div>
+              <h2 className="text-lg font-serif text-white">Have Your Own Bag or Pouch Design?</h2>
+              <p className="text-[#E8D5B5]/90 leading-relaxed">
+                Share your sketches, reference photos, or PDF tech-pack along with your construction notes and our Mumbai workshop will manufacture it to spec.
+              </p>
+              <Link
+                href="/custom-design"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#C5A059] text-[#0A261D] font-mono uppercase text-[11px] font-semibold rounded-xs hover:bg-[#E8D5B5] transition-colors"
+              >
+                <span>Upload &amp; Share Your Design</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
             {/* Statutory Compliance Note */}
             <div className="p-4 bg-[#F0ECE1] rounded-sm border border-[#E8DED0] text-xs text-[#5A5D64] space-y-1">
               <strong className="text-[#10352C] block">Statutory Registration Notice:</strong>
@@ -129,7 +155,7 @@ export default function ContactPage() {
                 </div>
               }
             >
-              <RFQForm />
+              <RFQForm initialProducts={catalogueProducts} initialDropdownOptions={dropdownOptions} />
             </Suspense>
           </div>
         </div>

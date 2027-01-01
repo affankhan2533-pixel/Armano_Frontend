@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseServiceClient } from '@/lib/server/supabase';
+import { getMongoDb } from '@/lib/server/mongodb';
+import {
+  findAdminByEmail,
+  incrementAdminFailedLogin,
+  resetAdminLoginState,
+} from '@/lib/server/repositories';
 import {
   verifyPassword,
   createAdminSession,
@@ -7,7 +12,7 @@ import {
   verifySameOrigin,
   logAdminAuditEvent,
 } from '@/lib/server/adminAuth';
-import { checkRfqRateLimit } from '@/lib/server/rateLimiter';
+import { checkRateLimit } from '@/lib/server/rateLimiter';
 import { sanitizeString } from '@/lib/server/validation';
 
 export const dynamic = 'force-dynamic';
@@ -19,18 +24,22 @@ export async function POST(request) {
       return NextResponse.json({ success: false, error: 'Invalid request origin.' }, { status: 403 });
     }
 
-    // Rate limit login attempts
-    const rateLimit = await checkRfqRateLimit(request);
+    const body = await request.json().catch(() => null);
+    const email = sanitizeString(body?.email || '', 255).toLowerCase();
+    const password = typeof body?.password === 'string' ? body.password : '';
+
+    const rateLimit = await checkRateLimit(request, {
+      namespace: 'admin_login',
+      maxRequests: 10,
+      windowSeconds: 600,
+      extraKey: email,
+    });
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { success: false, error: 'Too many login attempts. Please wait before trying again.' },
         { status: 429, headers: { 'Retry-After': String(rateLimit.resetInSeconds) } }
       );
     }
-
-    const body = await request.json().catch(() => null);
-    const email = sanitizeString(body?.email || '', 255).toLowerCase();
-    const password = typeof body?.password === 'string' ? body.password : '';
 
     if (!email || !password) {
       return NextResponse.json(
@@ -39,21 +48,16 @@ export async function POST(request) {
       );
     }
 
-    const supabase = getSupabaseServiceClient();
-    if (!supabase) {
+    const db = await getMongoDb();
+    if (!db) {
       return NextResponse.json(
         { success: false, error: 'Authentication database is not configured.' },
         { status: 503 }
       );
     }
 
-    const { data: admin, error } = await supabase
-      .from('admins')
-      .select('id, email, full_name, role, password_hash, is_active, failed_attempts, locked_until')
-      .eq('email', email)
-      .single();
-
-    if (error || !admin || !admin.is_active) {
+    const admin = await findAdminByEmail(db, email);
+    if (!admin || !admin.is_active) {
       await logAdminAuditEvent({
         adminEmail: email,
         action: 'LOGIN_FAILED',
@@ -83,35 +87,22 @@ export async function POST(request) {
 
     const passwordValid = verifyPassword(password, admin.password_hash);
     if (!passwordValid) {
-      const nextAttempts = (admin.failed_attempts || 0) + 1;
-      const lockedUntil = nextAttempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
-
-      await supabase
-        .from('admins')
-        .update({ failed_attempts: nextAttempts, locked_until: lockedUntil })
-        .eq('id', admin.id);
-
+      const updated = await incrementAdminFailedLogin(db, admin.id, 5, 15);
       await logAdminAuditEvent({
         adminId: admin.id,
         adminEmail: admin.email,
         action: 'LOGIN_FAILED',
         resourceType: 'admin_session',
-        details: { attempts: nextAttempts },
+        details: { attempts: updated?.failed_attempts || 1 },
         request,
       });
-
       return NextResponse.json(
         { success: false, error: 'Invalid email or password.' },
         { status: 401 }
       );
     }
 
-    // Reset failed attempts & update last_login_at
-    await supabase
-      .from('admins')
-      .update({ failed_attempts: 0, locked_until: null, last_login_at: new Date().toISOString() })
-      .eq('id', admin.id);
-
+    await resetAdminLoginState(db, admin.id);
     const { rawToken, expiresAt } = await createAdminSession(admin.id, request);
 
     await logAdminAuditEvent({

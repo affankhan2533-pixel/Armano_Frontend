@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseServiceClient } from '@/lib/server/supabase';
+import { getMongoDb } from '@/lib/server/mongodb';
+import { deleteAdminSessionById } from '@/lib/server/repositories';
 import {
   ADMIN_SESSION_COOKIE,
   getAuthenticatedAdmin,
@@ -17,9 +18,9 @@ export async function POST(request) {
 
   const admin = await getAuthenticatedAdmin();
   if (admin) {
-    const supabase = getSupabaseServiceClient();
-    if (supabase && admin.sessionId) {
-      await supabase.from('admin_sessions').delete().eq('id', admin.sessionId);
+    const db = await getMongoDb();
+    if (db && admin.sessionId) {
+      await deleteAdminSessionById(db, admin.sessionId);
     }
     await logAdminAuditEvent({
       adminId: admin.id,

@@ -11,13 +11,14 @@ const STATIC_ROUTES = [
   { path: '/custom-manufacturing', changeFrequency: 'monthly', priority: 0.85 },
   { path: '/about', changeFrequency: 'monthly', priority: 0.7 },
   { path: '/contact', changeFrequency: 'monthly', priority: 0.8 },
+  { path: '/custom-design', changeFrequency: 'monthly', priority: 0.8 },
   { path: '/privacy-policy', changeFrequency: 'yearly', priority: 0.3 },
   { path: '/terms-and-conditions', changeFrequency: 'yearly', priority: 0.3 },
   { path: '/cookie-policy', changeFrequency: 'yearly', priority: 0.3 },
   { path: '/returns-refund-policy', changeFrequency: 'yearly', priority: 0.3 },
 ];
 
-export default function sitemap() {
+export default async function sitemap() {
   const now = new Date();
   const staticEntries = STATIC_ROUTES.map((route) => ({
     url: `${BASE_URL}${route.path}`,
@@ -26,7 +27,8 @@ export default function sitemap() {
     priority: route.priority,
   }));
 
-  const productEntries = getProducts().map((product) => ({
+  const products = await getProducts();
+  const productEntries = products.map((product) => ({
     url: `${BASE_URL}/products/${product.slug}`,
     lastModified: now,
     changeFrequency: 'monthly',

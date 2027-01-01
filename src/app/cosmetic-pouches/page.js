@@ -11,8 +11,10 @@ export const metadata = {
   },
 };
 
-export default function CosmeticPouchesPage() {
-  const categoryProducts = getProductsByCategory('cosmetic-pouches');
+export const dynamic = 'force-dynamic';
+
+export default async function CosmeticPouchesPage() {
+  const categoryProducts = await getProductsByCategory('cosmetic-pouches');
 
   return (
     <div className="bg-[#F7F4EF] text-[#242424] min-h-screen py-10 sm:py-16">

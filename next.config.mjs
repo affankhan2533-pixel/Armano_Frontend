@@ -17,16 +17,17 @@ const nextConfig = {
     formats: ['image/avif', 'image/webp'],
   },
   experimental: {
-    agentUpgrade: 'security',
     cpus: 1,
     workerThreads: false,
   },
   async rewrites() {
-    const backendUrl = process.env.SERVER_API_URL || 'http://localhost:5000';
+    if (!process.env.SERVER_API_URL) {
+      return [];
+    }
     return [
       {
         source: '/api/:path*',
-        destination: `${backendUrl}/api/:path*`,
+        destination: `${process.env.SERVER_API_URL}/api/:path*`,
       },
     ];
   },
@@ -36,16 +37,16 @@ const nextConfig = {
         source: '/(.*)',
         headers: [
           {
+            key: 'Strict-Transport-Security',
+            value: 'max-age=63072000; includeSubDomains; preload',
+          },
+          {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
           },
           {
             key: 'X-Frame-Options',
             value: 'DENY',
-          },
-          {
-            key: 'X-XSS-Protection',
-            value: '1; mode=block',
           },
           {
             key: 'Referrer-Policy',

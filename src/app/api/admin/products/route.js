@@ -1,40 +1,50 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import {
   requireAdminRole,
   logAdminAuditEvent,
   verifySameOrigin,
 } from '@/lib/server/adminAuth';
-import { getSupabaseServiceClient } from '@/lib/server/supabase';
+import { getMongoDb } from '@/lib/server/mongodb';
+import { createProduct, listProducts, seedCatalogue } from '@/lib/server/repositories';
 import { products as masterProducts } from '@/data/products';
-import { sanitizeString } from '@/lib/server/validation';
+import { categories as masterCategories } from '@/data/categories';
+import { isSafeImagePath, isValidSku, sanitizeString } from '@/lib/server/validation';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+function revalidateCataloguePaths(slug = null) {
+  try {
+    revalidatePath('/products');
+    revalidatePath('/cosmetic-pouches');
+    revalidatePath('/contact');
+    if (slug) revalidatePath(`/products/${slug}`);
+  } catch {
+    // ignore outside Next request context
+  }
+}
+
 export async function GET(request) {
-  const { errorResponse } = await requireAdminRole(['super_admin', 'admin'], request);
+  const { errorResponse } = await requireAdminRole(['super_admin', 'admin', 'operations'], request);
   if (errorResponse) return errorResponse;
 
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
+  const db = await getMongoDb();
+  if (!db) {
     return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
   }
 
-  const { data, error } = await supabase
-    .from('products')
-    .select('*')
-    .order('display_order', { ascending: true })
-    .order('sku', { ascending: true });
-
-  if (error) {
+  try {
+    const items = await listProducts(db);
+    return NextResponse.json({
+      success: true,
+      products: items,
+      seeded: items.length > 0,
+    });
+  } catch (err) {
+    console.error('[ADMIN_PRODUCTS_GET]', err.message);
     return NextResponse.json({ success: false, error: 'Failed to load products.' }, { status: 500 });
   }
-
-  return NextResponse.json({
-    success: true,
-    products: data || [],
-    seeded: (data || []).length > 0,
-  });
 }
 
 export async function POST(request) {
@@ -45,90 +55,77 @@ export async function POST(request) {
   const { admin, errorResponse } = await requireAdminRole(['super_admin', 'admin'], request);
   if (errorResponse) return errorResponse;
 
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
+  const db = await getMongoDb();
+  if (!db) {
     return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
   }
 
   const body = await request.json().catch(() => null);
-  if (!body) {
+  if (!body || typeof body !== 'object') {
     return NextResponse.json({ success: false, error: 'Invalid payload' }, { status: 400 });
   }
 
-  // Action 1: Seed AR-001 through AR-013 from authoritative master data
-  if (body.action === 'seed') {
-    const rows = masterProducts.map((p, index) => ({
-      sku: p.sku,
-      slug: p.slug,
-      title: p.workingName || p.name || p.title,
-      category_slug: p.category || 'cosmetic-pouches',
-      category_name: p.categoryName || 'Cosmetic & Skincare Pouches',
-      silhouette_family: p.silhouetteFamily || p.silhouette || '',
-      short_description: p.shortDescription || '',
-      description: p.description || '',
-      hero_image: p.heroImage,
-      gallery: p.gallery || [p.heroImage],
-      dimensions: p.dimensions || 'Owner confirmation required',
-      material_options: p.observedAppearance || p.observedFinishes || [],
-      closure_type: p.observedHardware || p.hardware || 'Owner confirmation required',
-      colour_options: p.colourOptions || ['Custom / Pantone Confirmed'],
-      branding_methods: p.brandingOptions || [],
-      customisation_options: p.clientConfirmedSpecs || [],
-      moq: p.moq || 'Owner confirmation required (provisional 10k / 20k / 50k)',
-      sampling_availability: p.samplingAvailability || 'Available (subject to confirmation)',
-      production_lead_time: p.productionLeadTime || 'Owner confirmation required',
-      technical_notes: p.visualObservation || '',
-      missing_specs: p.missingSpecs || '',
-      is_published: true,
-      display_order: index + 1,
-    }));
+  try {
+    if (body.action === 'seed') {
+      const normalizedCategories = masterCategories.map((c, idx) => ({
+        slug: c.slug,
+        name: c.title,
+        description: c.description,
+        display_order: idx + 1,
+        is_published: true,
+      }));
+      const count = await seedCatalogue(db, masterProducts, normalizedCategories);
 
-    const { error } = await supabase.from('products').upsert(rows, { onConflict: 'sku' });
-    if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      await logAdminAuditEvent({
+        adminId: admin.id,
+        adminEmail: admin.email,
+        action: 'PRODUCTS_SEEDED',
+        resourceType: 'products',
+        details: { count },
+        request,
+      });
+
+      revalidateCataloguePaths();
+      return NextResponse.json({ success: true, count });
     }
 
-    await logAdminAuditEvent({
-      adminId: admin.id,
-      adminEmail: admin.email,
-      action: 'PRODUCTS_SEEDED',
-      resourceType: 'products',
-      details: { count: rows.length },
-      request,
-    });
+    const sku = sanitizeString(body.sku || '', 50).toUpperCase();
+    const title = sanitizeString(body.title || '', 180);
+    const heroImage = sanitizeString(body.hero_image || '/images/products/AR-001.png', 300);
 
-    return NextResponse.json({ success: true, count: rows.length });
-  }
+    if (!isValidSku(sku) || title.length < 2) {
+      return NextResponse.json(
+        { success: false, error: 'Valid alphanumeric SKU (e.g. AR-014) and title are required.' },
+        { status: 400 }
+      );
+    }
 
-  // Action 2: Create new product
-  const sku = sanitizeString(body.sku || '', 50).toUpperCase();
-  const title = sanitizeString(body.title || '', 180);
-  const categorySlug = sanitizeString(body.category_slug || 'cosmetic-pouches', 100);
-  const categoryName = sanitizeString(body.category_name || 'Cosmetic & Skincare Pouches', 150);
-  const heroImage = sanitizeString(body.hero_image || '/images/products/AR-001.png', 300);
+    if (!isSafeImagePath(heroImage)) {
+      return NextResponse.json({ success: false, error: 'Invalid hero_image URL or path.' }, { status: 400 });
+    }
 
-  if (!sku || !title) {
-    return NextResponse.json({ success: false, error: 'SKU and title are required.' }, { status: 400 });
-  }
+    let gallery = [heroImage];
+    if (Array.isArray(body.gallery)) {
+      const safeGallery = body.gallery.filter((item) => isSafeImagePath(item)).slice(0, 10);
+      if (safeGallery.length > 0) gallery = safeGallery;
+    }
 
-  const slug = sanitizeString(
-    body.slug || `${sku.toLowerCase()}-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-    150
-  );
+    const slug = sanitizeString(
+      body.slug || `${sku.toLowerCase()}-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`,
+      150
+    );
 
-  const { data: created, error } = await supabase
-    .from('products')
-    .insert({
+    const created = await createProduct(db, {
       sku,
       slug,
       title,
-      category_slug: categorySlug,
-      category_name: categoryName,
+      category_slug: sanitizeString(body.category_slug || 'cosmetic-pouches', 100),
+      category_name: sanitizeString(body.category_name || 'Cosmetic & Skincare Pouches', 150),
       silhouette_family: sanitizeString(body.silhouette_family || '', 100),
       short_description: sanitizeString(body.short_description || '', 500),
       description: sanitizeString(body.description || '', 2000),
       hero_image: heroImage,
-      gallery: Array.isArray(body.gallery) ? body.gallery : [heroImage],
+      gallery,
       dimensions: sanitizeString(body.dimensions || 'Owner confirmation required', 150),
       closure_type: sanitizeString(body.closure_type || 'Owner confirmation required', 150),
       moq: sanitizeString(body.moq || 'Owner confirmation required', 120),
@@ -136,22 +133,27 @@ export async function POST(request) {
       production_lead_time: sanitizeString(body.production_lead_time || 'Owner confirmation required', 120),
       technical_notes: sanitizeString(body.technical_notes || '', 1000),
       is_published: body.is_published !== false,
-    })
-    .select('*')
-    .single();
+    });
 
-  if (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    await logAdminAuditEvent({
+      adminId: admin.id,
+      adminEmail: admin.email,
+      action: 'PRODUCT_CREATED',
+      resourceType: 'products',
+      resourceId: created.sku,
+      request,
+    });
+
+    revalidateCataloguePaths(created.slug);
+    return NextResponse.json({ success: true, product: created });
+  } catch (err) {
+    if (err?.code === 'CONFLICT' || err?.code === 11000) {
+      return NextResponse.json(
+        { success: false, error: 'A product with this SKU or slug already exists.' },
+        { status: 409 }
+      );
+    }
+    console.error('[ADMIN_PRODUCTS_POST]', err.message);
+    return NextResponse.json({ success: false, error: 'Failed to create product.' }, { status: 500 });
   }
-
-  await logAdminAuditEvent({
-    adminId: admin.id,
-    adminEmail: admin.email,
-    action: 'PRODUCT_CREATED',
-    resourceType: 'products',
-    resourceId: created.sku,
-    request,
-  });
-
-  return NextResponse.json({ success: true, product: created });
 }

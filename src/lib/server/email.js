@@ -1,26 +1,13 @@
 import { Resend } from 'resend';
 import { escapeHtml } from './validation.js';
 
-/**
- * ARMANO Transactional Email Dispatcher via Resend
- * 
- * STRICT ARCHITECTURAL GOVERNANCE:
- * 1. The receiving email address (armanoindustries@gmail.com) is configured exclusively
- *    via the server-only RFQ_RECIPIENT_EMAIL environment variable.
- * 2. It is NEVER hardcoded in application source code.
- * 3. A separate RFQ_FROM_EMAIL variable controls the outbound sender address.
- * 4. We do NOT invent a sender address. If RFQ_FROM_EMAIL is missing, sending is disabled.
- * 5. Resend outbound sender domain is not yet verified: production sending remains
- *    strictly disabled (ENABLE_PRODUCTION_EMAIL === 'true') until an authorised sender domain is verified.
- * 6. Database persistence must work independently of email delivery: failure or suppression
- *    of transactional email never invalidates confirmed database persistence.
- */
+let cachedResendKey = null;
+let cachedResendClient = null;
 
 function sanitizeSubjectHeader(value) {
   return String(value || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 220);
 }
 
-// Lightweight in-process idempotency guard to prevent duplicate automatic sends on retry
 const sentAutomaticKeys = new Set();
 
 export function hasAutomaticEmailBeenSent(idempotencyKey) {
@@ -36,18 +23,41 @@ function markAutomaticEmailSent(idempotencyKey) {
   }
 }
 
+function getResendClient(apiKey) {
+  if (!apiKey) return null;
+  if (cachedResendClient && cachedResendKey === apiKey) {
+    return cachedResendClient;
+  }
+  cachedResendKey = apiKey;
+  cachedResendClient = new Resend(apiKey);
+  return cachedResendClient;
+}
+
 /**
- * Dispatch procurement notification email for a saved RFQ
- * @param {object} rfqData - Validated and persisted RFQ data
- * @param {string} referenceNumber - Unique enquiry reference (e.g. RFQ-20261102-A1B2C3)
- * @param {object} [options] - Optional { idempotencyKey, forceRetry, resendClient }
- * @returns {Promise<{ status: 'sent' | 'disabled' | 'failed' | 'duplicate_skipped', messageId?: string, reason?: string }>}
+ * Dispatch procurement notification email for a saved RFQ.
+ * Accepts either a settings document directly or an options object `{ settings, customSubject, idempotencyKey, forceRetry, resendClient }`.
  */
-export async function sendRfqNotificationEmail(rfqData, referenceNumber, options = {}) {
+export async function sendRfqNotificationEmail(rfqData, referenceNumber, settingsOrOptions = null) {
+  const isOptionsBag =
+    settingsOrOptions &&
+    typeof settingsOrOptions === 'object' &&
+    ('idempotencyKey' in settingsOrOptions ||
+      'forceRetry' in settingsOrOptions ||
+      'resendClient' in settingsOrOptions ||
+      'customSubject' in settingsOrOptions ||
+      'settings' in settingsOrOptions);
+
+  const options = isOptionsBag ? settingsOrOptions : {};
+  const settings = isOptionsBag ? settingsOrOptions.settings || null : settingsOrOptions;
+
   const apiKey = process.env.RESEND_API_KEY;
-  const recipientEmail = process.env.RFQ_RECIPIENT_EMAIL;
+  const recipientEmail =
+    (settings?.contact_email && String(settings.contact_email).trim()) ||
+    process.env.RFQ_RECIPIENT_EMAIL;
   const fromEmail = process.env.RFQ_FROM_EMAIL;
-  const isProductionEnabled = process.env.ENABLE_PRODUCTION_EMAIL === 'true';
+  const isProductionEnabled =
+    process.env.ENABLE_PRODUCTION_EMAIL === 'true' &&
+    settings?.notifications_enabled !== false;
   const idempotencyKey = options.idempotencyKey || `auto-admin:${referenceNumber}`;
 
   if (!options.forceRetry && hasAutomaticEmailBeenSent(idempotencyKey)) {
@@ -57,15 +67,10 @@ export async function sendRfqNotificationEmail(rfqData, referenceNumber, options
     };
   }
 
-  // Check 1: Is Resend API key configured?
   if (!apiKey && !options.resendClient) {
-    return {
-      status: 'disabled',
-      reason: 'RESEND_API_KEY is not configured in server environment.',
-    };
+    return { status: 'disabled', reason: 'RESEND_API_KEY is not configured in server environment.' };
   }
 
-  // Check 2: Is recipient email configured?
   if (!recipientEmail || recipientEmail.trim() === '') {
     return {
       status: 'disabled',
@@ -73,7 +78,6 @@ export async function sendRfqNotificationEmail(rfqData, referenceNumber, options
     };
   }
 
-  // Check 3: Is sender email configured? Do NOT invent a sender address.
   if (!fromEmail || fromEmail.trim() === '') {
     return {
       status: 'disabled',
@@ -81,7 +85,6 @@ export async function sendRfqNotificationEmail(rfqData, referenceNumber, options
     };
   }
 
-  // Check 4: Is sender domain verified and production sending explicitly enabled?
   if (!isProductionEnabled) {
     return {
       status: 'disabled',
@@ -89,18 +92,16 @@ export async function sendRfqNotificationEmail(rfqData, referenceNumber, options
     };
   }
 
-  const resend = options.resendClient || new Resend(apiKey);
-
+  const resend = options.resendClient || getResendClient(apiKey);
   const subject = sanitizeSubjectHeader(
     options.customSubject ||
       `[New RFQ Draft] ${referenceNumber} — ${rfqData.product_sku}: ${rfqData.product_name} (${rfqData.company_name})`
   );
+  const quantityDisplay =
+    rfqData.provisional_quantity === 'custom'
+      ? `Custom / Bespoke Scope: ${escapeHtml(rfqData.custom_quantity || 'To be graded')}`
+      : `${Number(rfqData.provisional_quantity).toLocaleString('en-IN')} Units (Provisional Scale Tier)`;
 
-  const quantityDisplay = rfqData.provisional_quantity === 'custom'
-    ? `Custom / Bespoke Scope: ${escapeHtml(rfqData.custom_quantity || 'To be graded')}`
-    : `${Number(rfqData.provisional_quantity).toLocaleString('en-IN')} Units (Provisional Scale Tier)`;
-
-  // Elegant quiet luxury HTML email template
   const htmlContent = `
 <!DOCTYPE html>
 <html lang="en">
@@ -130,107 +131,47 @@ export async function sendRfqNotificationEmail(rfqData, referenceNumber, options
       <h1>Request For Quotation Draft</h1>
       <div style="font-size: 12px; color: #E8DED0; opacity: 0.9;">Direct Mumbai Manufacturing Desk</div>
     </div>
-    
     <div class="content">
       <div class="section-title">Target Product Silhouette</div>
       <table class="data-table">
-        <tr>
-          <td class="label">Official SKU:</td>
-          <td class="value"><span style="background: #10352C; color: #FFF; padding: 2px 8px; border-radius: 3px; font-family: monospace; font-size: 11px;">${escapeHtml(rfqData.product_sku)}</span></td>
-        </tr>
-        <tr>
-          <td class="label">Product Name:</td>
-          <td class="value">${escapeHtml(rfqData.product_name)}</td>
-        </tr>
-        <tr>
-          <td class="label">Catalogue Category:</td>
-          <td class="value">${escapeHtml(rfqData.product_category)}</td>
-        </tr>
-        <tr>
-          <td class="label">Projected Scale:</td>
-          <td class="value" style="color: #10352C; font-weight: 600;">${quantityDisplay}</td>
-        </tr>
+        <tr><td class="label">Official SKU:</td><td class="value">${escapeHtml(rfqData.product_sku)}</td></tr>
+        <tr><td class="label">Product Name:</td><td class="value">${escapeHtml(rfqData.product_name)}</td></tr>
+        <tr><td class="label">Catalogue Category:</td><td class="value">${escapeHtml(rfqData.product_category)}</td></tr>
+        <tr><td class="label">Projected Scale:</td><td class="value">${quantityDisplay}</td></tr>
       </table>
-
       <div class="section-title">Commercial Client Information</div>
       <table class="data-table">
-        <tr>
-          <td class="label">Company / Brand:</td>
-          <td class="value">${escapeHtml(rfqData.company_name)}</td>
-        </tr>
-        <tr>
-          <td class="label">Contact Executive:</td>
-          <td class="value">${escapeHtml(rfqData.contact_person)}</td>
-        </tr>
-        <tr>
-          <td class="label">Business Email:</td>
-          <td class="value"><a href="mailto:${escapeHtml(rfqData.business_email)}" style="color: #10352C; text-decoration: underline;">${escapeHtml(rfqData.business_email)}</a></td>
-        </tr>
-        <tr>
-          <td class="label">Contact Phone / WA:</td>
-          <td class="value"><a href="tel:${escapeHtml(rfqData.phone_number)}" style="color: #10352C; text-decoration: none; font-family: monospace;">${escapeHtml(rfqData.phone_number)}</a></td>
-        </tr>
+        <tr><td class="label">Company / Brand:</td><td class="value">${escapeHtml(rfqData.company_name)}</td></tr>
+        <tr><td class="label">Contact Executive:</td><td class="value">${escapeHtml(rfqData.contact_person)}</td></tr>
+        <tr><td class="label">Business Email:</td><td class="value">${escapeHtml(rfqData.business_email)}</td></tr>
+        <tr><td class="label">Contact Phone / WA:</td><td class="value">${escapeHtml(rfqData.phone_number)}</td></tr>
       </table>
-
       <div class="section-title">Customisation & Technical Specifications</div>
       <div class="notes-box">
-        ${rfqData.customisation_requirements ? escapeHtml(rfqData.customisation_requirements).replace(/\n/g, '<br>') : '<em>No additional technical specifications provided. Dimensions and substrates to be determined during physical counter-sampling.</em>'}
+        ${rfqData.customisation_requirements ? escapeHtml(rfqData.customisation_requirements).replace(/\n/g, '<br>') : '<em>No additional technical specifications provided.</em>'}
       </div>
-
       <div class="section-title">Statutory & Consent Compliance</div>
       <table class="data-table" style="font-size: 11px; color: #737373;">
-        <tr>
-          <td class="label">DPDP Consent:</td>
-          <td>Affirmatively verified (${escapeHtml(rfqData.privacy_policy_version)}) on ${escapeHtml(rfqData.privacy_consent_at)}</td>
-        </tr>
-        <tr>
-          <td class="label">Marketing Consent:</td>
-          <td>${rfqData.marketing_consent ? 'Opted In' : 'Declined / Not Granted'}</td>
-        </tr>
+        <tr><td class="label">DPDP Consent:</td><td>Affirmatively verified (${escapeHtml(rfqData.privacy_policy_version)}) on ${escapeHtml(rfqData.privacy_consent_at)}</td></tr>
+        <tr><td class="label">Marketing Consent:</td><td>${rfqData.marketing_consent ? 'Opted In' : 'Declined / Not Granted'}</td></tr>
       </table>
     </div>
-
-    <div class="footer">
-      ARMANO B2B Gateway • Sion-Dharavi Industrial Belt, Mumbai, India • Inquiry Ref: ${escapeHtml(referenceNumber)}
-    </div>
+    <div class="footer">ARMANO B2B Gateway • Sion-Dharavi Industrial Belt, Mumbai, India • Inquiry Ref: ${escapeHtml(referenceNumber)}</div>
   </div>
 </body>
-</html>
-  `.trim();
+</html>`.trim();
 
-  const textContent = `
-============================================================
-ARMANO — INBOUND B2B REQUEST FOR QUOTATION DRAFT
-Reference Number: ${referenceNumber}
-============================================================
-
-TARGET SILHOUETTE:
-- SKU: ${rfqData.product_sku}
-- Product: ${rfqData.product_name}
-- Category: ${rfqData.product_category}
-- Scale: ${quantityDisplay}
-
-CLIENT DETAILS:
-- Company: ${rfqData.company_name}
-- Contact Person: ${rfqData.contact_person}
-- Email: ${rfqData.business_email}
-- Phone: ${rfqData.phone_number}
-
-TECHNICAL SPECIFICATIONS & NOTES:
-${rfqData.customisation_requirements || 'None specified. Graded to client tech-pack during sampling.'}
-
-DATA GOVERNANCE & CONSENT:
-- Privacy Policy Consent: Verified (${rfqData.privacy_policy_version}) at ${rfqData.privacy_consent_at}
-- Marketing Consent: ${rfqData.marketing_consent ? 'Yes' : 'No'}
-
-Direct Mumbai Manufacturing Desk
-============================================================
-  `.trim();
+  const textContent = `ARMANO — INBOUND B2B REQUEST FOR QUOTATION DRAFT (${referenceNumber})
+SKU: ${rfqData.product_sku} | Product: ${rfqData.product_name} | Category: ${rfqData.product_category}
+Scale: ${quantityDisplay}
+Company: ${rfqData.company_name} | Contact: ${rfqData.contact_person} | Email: ${rfqData.business_email} | Phone: ${rfqData.phone_number}
+Notes: ${rfqData.customisation_requirements || 'None specified.'}
+DPDP Consent: Verified (${rfqData.privacy_policy_version}) at ${rfqData.privacy_consent_at} | Marketing: ${rfqData.marketing_consent ? 'Yes' : 'No'}`;
 
   try {
     const { data, error } = await resend.emails.send({
       from: fromEmail,
-      to: [recipientEmail],
+      to: [recipientEmail.trim()],
       replyTo: rfqData.business_email,
       subject,
       html: htmlContent,
@@ -244,10 +185,7 @@ Direct Mumbai Manufacturing Desk
 
     if (error) {
       console.warn('[EMAIL_DISPATCH_WARNING] Resend delivery returned error:', error.message);
-      return {
-        status: 'failed',
-        reason: error.message,
-      };
+      return { status: 'failed', reason: error.message };
     }
 
     markAutomaticEmailSent(idempotencyKey);
@@ -257,10 +195,108 @@ Direct Mumbai Manufacturing Desk
     };
   } catch (err) {
     console.warn('[EMAIL_DISPATCH_WARNING] Network exception during email dispatch:', err.message);
+    return { status: 'failed', reason: err.message };
+  }
+}
+
+/**
+ * Dispatch a Custom Client Design email with uploaded design attachments via Resend.
+ */
+export async function sendCustomDesignEmail(designData, files = [], designReference, settings = null) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const recipientEmail =
+    (settings?.contact_email && String(settings.contact_email).trim()) ||
+    process.env.RFQ_RECIPIENT_EMAIL;
+  const fromEmail = process.env.RFQ_FROM_EMAIL;
+  const isProductionEnabled =
+    process.env.ENABLE_PRODUCTION_EMAIL === 'true' &&
+    settings?.notifications_enabled !== false;
+
+  if (!apiKey) {
+    return { status: 'disabled', reason: 'RESEND_API_KEY is not configured in server environment.' };
+  }
+  if (!recipientEmail || recipientEmail.trim() === '') {
+    return { status: 'disabled', reason: 'RFQ_RECIPIENT_EMAIL is not configured.' };
+  }
+  if (!fromEmail || fromEmail.trim() === '') {
+    return { status: 'disabled', reason: 'RFQ_FROM_EMAIL is not configured.' };
+  }
+  if (!isProductionEnabled) {
     return {
-      status: 'failed',
-      reason: err.message,
+      status: 'disabled',
+      reason: 'Outbound production sending is disabled until ENABLE_PRODUCTION_EMAIL=true and a Resend domain is verified.',
     };
+  }
+
+  const resend = getResendClient(apiKey);
+  const subject = `[Custom Client Design] ${designReference} — ${designData.design_title} (${designData.company_name})`;
+
+  const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#F7F4EF; color:#242424; padding:24px;">
+  <div style="max-width:620px; margin:0 auto; background:#FFF; border:1px solid #E8DED0; border-radius:4px; overflow:hidden;">
+    <div style="background:#10352C; padding:24px 28px; color:#F7F4EF;">
+      <div style="font-family:monospace; font-size:12px; color:#C5A059; letter-spacing:0.1em; text-transform:uppercase;">${escapeHtml(designReference)} • Custom Client Design Brief</div>
+      <h1 style="margin:6px 0 0 0; font-size:22px; font-weight:normal;">${escapeHtml(designData.design_title)}</h1>
+    </div>
+    <div style="padding:28px;">
+      <p style="font-size:13px;"><strong>Category:</strong> ${escapeHtml(designData.product_category)}</p>
+      <p style="font-size:13px;"><strong>Estimated Quantity:</strong> ${escapeHtml(designData.estimated_quantity)}</p>
+      <p style="font-size:13px;"><strong>Dimensions:</strong> ${escapeHtml(designData.dimensions || 'Not specified')}</p>
+      <p style="font-size:13px;"><strong>Material:</strong> ${escapeHtml(designData.material_preference || 'Not specified')}</p>
+      <p style="font-size:13px;"><strong>Colour / Shade:</strong> ${escapeHtml(designData.colour_preference || 'Not specified')}</p>
+      <p style="font-size:13px;"><strong>Branding:</strong> ${escapeHtml(designData.branding_requirements || 'Not specified')}</p>
+      <p style="font-size:13px;"><strong>Hardware / Closure:</strong> ${escapeHtml(designData.hardware_closure || 'Not specified')}</p>
+      <hr style="border:none; border-top:1px solid #E8DED0; margin:18px 0;" />
+      <p style="font-size:13px;"><strong>Company:</strong> ${escapeHtml(designData.company_name)}</p>
+      <p style="font-size:13px;"><strong>Contact:</strong> ${escapeHtml(designData.contact_person)} (${escapeHtml(designData.business_email)} | ${escapeHtml(designData.phone_number)})</p>
+      <p style="font-size:13px;"><strong>Attached Files:</strong> ${files.length} file(s) attached</p>
+      <div style="background:#F7F4EF; border:1px solid #E8DED0; padding:14px; font-size:13px; margin-top:12px;">
+        <strong>Design Description &amp; Construction Brief:</strong><br /><br />
+        ${escapeHtml(designData.design_description).replace(/\n/g, '<br>')}
+      </div>
+    </div>
+  </div>
+</body>
+</html>`.trim();
+
+  const textContent = `ARMANO — CUSTOM CLIENT DESIGN BRIEF (${designReference})
+Title: ${designData.design_title}
+Category: ${designData.product_category}
+Quantity: ${designData.estimated_quantity}
+Dimensions: ${designData.dimensions || 'N/A'} | Material: ${designData.material_preference || 'N/A'} | Branding: ${designData.branding_requirements || 'N/A'} | Hardware: ${designData.hardware_closure || 'N/A'}
+Company: ${designData.company_name} | Contact: ${designData.contact_person} | Email: ${designData.business_email} | Phone: ${designData.phone_number}
+Attachments: ${files.map((f) => f.filename).join(', ') || 'None'}
+Description:
+${designData.design_description}`;
+
+  try {
+    const attachments = files.map((f) => ({
+      filename: f.filename,
+      content: f.buffer,
+    }));
+
+    const { data, error } = await resend.emails.send({
+      from: fromEmail,
+      to: [recipientEmail.trim()],
+      replyTo: designData.business_email,
+      subject,
+      html: htmlContent,
+      text: textContent,
+      attachments: attachments.length > 0 ? attachments : undefined,
+      tags: [{ name: 'category', value: 'custom_client_design' }],
+    });
+
+    if (error) {
+      console.warn('[CUSTOM_DESIGN_EMAIL_WARN]', error.message);
+      return { status: 'failed', reason: error.message };
+    }
+    return { status: 'sent', messageId: data?.id };
+  } catch (err) {
+    console.warn('[CUSTOM_DESIGN_EMAIL_WARN]', err.message);
+    return { status: 'failed', reason: err.message };
   }
 }
 

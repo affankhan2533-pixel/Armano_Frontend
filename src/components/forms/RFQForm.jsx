@@ -8,7 +8,7 @@ import { InputField } from '@/components/forms/InputField';
 import { SelectField } from '@/components/forms/SelectField';
 import { TextareaField } from '@/components/forms/TextareaField';
 import { Button } from '@/components/ui/Button';
-import { products } from '@/data/products';
+import { products as fallbackProducts } from '@/data/products';
 import { trackConsentGatedEvent } from '@/lib/analytics/trackEvent';
 import {
   CheckCircle2,
@@ -23,59 +23,76 @@ import {
   ClipboardList,
   Copy,
   Check,
+  Upload,
 } from 'lucide-react';
 
-const DIVISION_OPTIONS = [
-  { value: 'Cosmetic & Skincare Pouches', label: 'Cosmetic & Skincare Pouches' },
-  { value: 'Tote Bags & Carry-Alls', label: 'Tote Bags & Carry-Alls' },
-  { value: 'Corporate & Luxury Gifting', label: 'Corporate & Luxury Gifting' },
-  { value: 'Custom OEM / ODM Manufacturing', label: 'Custom OEM / ODM Manufacturing' },
-];
+const CUSTOM_VALUE = '__custom__';
 
-const MATERIAL_OPTIONS = [
-  { value: 'Smooth Matte PU / Vegan Leatherette', label: 'Smooth Matte PU / Vegan Leatherette' },
-  { value: 'Pebble-Grain Vegan Leather', label: 'Pebble-Grain Vegan Leather' },
-  { value: 'Heavyweight Cotton Canvas / Woven', label: 'Heavyweight Cotton Canvas / Woven' },
-  { value: 'Quilted / Lofted Puffer', label: 'Quilted / Lofted Puffer' },
-  { value: 'Velvet / Satin / Gifting Textile', label: 'Velvet / Satin / Gifting Textile' },
-  { value: 'Transparent TPU / PVC Trim', label: 'Transparent TPU / PVC Trim' },
-  { value: 'To Be Advised During Sampling', label: 'To Be Advised During Physical Sampling' },
-];
+const FALLBACK_DROPDOWNS = {
+  divisions: [
+    'Cosmetic & Skincare Pouches',
+    'Tote Bags & Carry-Alls',
+    'Corporate & Luxury Gifting',
+    'Custom OEM / ODM Manufacturing',
+  ],
+  materials: [
+    'Smooth Matte PU / Vegan Leatherette',
+    'Pebble-Grain Vegan Leather',
+    'Heavyweight Cotton Canvas / Woven',
+    'Quilted / Lofted Puffer',
+    'Velvet / Satin / Gifting Textile',
+    'Transparent TPU / PVC Trim',
+    'To Be Advised During Physical Sampling',
+  ],
+  branding: [
+    'Blind Debossing',
+    'Metallic Foil Stamping',
+    'Screen / Transfer Printing',
+    'Woven Label / Metal Logo Plaque',
+    'Unbranded / Plain Finish',
+    'Multiple / To Be Confirmed',
+  ],
+  hardware: [
+    'Champagne Gold Coil Zipper & Puller',
+    'Brushed Nickel Metal Zipper',
+    'Dyed-to-Match Nylon Coil',
+    'Dual-Slider Wrap-Around Closure',
+    'Magnetic Snap / Drawstring',
+    'Custom Tooling Puller (Subject to MOQ)',
+  ],
+  quantities: ['10000', '20000', '50000'],
+};
 
-const BRANDING_OPTIONS = [
-  { value: 'Blind Debossing', label: 'Blind Debossing' },
-  { value: 'Metallic Foil Stamping', label: 'Metallic Foil Stamping' },
-  { value: 'Screen / Transfer Printing', label: 'Screen / Transfer Printing' },
-  { value: 'Woven / Metal Logo Plaque', label: 'Woven Label / Metal Logo Plaque' },
-  { value: 'Unbranded / Plain', label: 'Unbranded / Plain Finish' },
-  { value: 'Multiple / To Be Confirmed', label: 'Multiple / To Be Confirmed' },
-];
+function toSelectOptions(list = [], includeCustom = true) {
+  const mapped = list.map((item) => ({ value: item, label: item }));
+  if (includeCustom) {
+    mapped.push({ value: CUSTOM_VALUE, label: 'Other / Specify Custom...' });
+  }
+  return mapped;
+}
 
-const HARDWARE_OPTIONS = [
-  { value: 'Champagne Gold Coil Zipper & Puller', label: 'Champagne Gold Coil Zipper & Puller' },
-  { value: 'Brushed Nickel Metal Zipper', label: 'Brushed Nickel Metal Zipper' },
-  { value: 'Dyed-to-Match Nylon Coil', label: 'Dyed-to-Match Nylon Coil' },
-  { value: 'Dual-Slider Wrap-Around Closure', label: 'Dual-Slider Wrap-Around Closure' },
-  { value: 'Magnetic Snap / Drawstring', label: 'Magnetic Snap / Drawstring' },
-  { value: 'Custom Tooling Puller', label: 'Custom Tooling Puller (Subject to MOQ)' },
-];
+export function RFQForm({ initialProducts = fallbackProducts, initialDropdownOptions = FALLBACK_DROPDOWNS }) {
+  const products = Array.isArray(initialProducts) && initialProducts.length > 0 ? initialProducts : fallbackProducts;
+  const dropdowns = {
+    divisions: initialDropdownOptions?.divisions?.length ? initialDropdownOptions.divisions : FALLBACK_DROPDOWNS.divisions,
+    materials: initialDropdownOptions?.materials?.length ? initialDropdownOptions.materials : FALLBACK_DROPDOWNS.materials,
+    branding: initialDropdownOptions?.branding?.length ? initialDropdownOptions.branding : FALLBACK_DROPDOWNS.branding,
+    hardware: initialDropdownOptions?.hardware?.length ? initialDropdownOptions.hardware : FALLBACK_DROPDOWNS.hardware,
+    quantities: initialDropdownOptions?.quantities?.length ? initialDropdownOptions.quantities : FALLBACK_DROPDOWNS.quantities,
+  };
 
-const quantityOptions = [
-  { value: '10000', label: '10,000 Units (Provisional Tier)' },
-  { value: '20000', label: '20,000 Units (Provisional Tier)' },
-  { value: '50000', label: '50,000 Units (Provisional Tier)' },
-  { value: 'custom', label: 'Other Volume / Custom Batch Size' },
-];
+  const divisionOptions = toSelectOptions(dropdowns.divisions, true);
+  const materialOptions = toSelectOptions(dropdowns.materials, true);
+  const brandingOptions = toSelectOptions(dropdowns.branding, true);
+  const hardwareOptions = toSelectOptions(dropdowns.hardware, true);
+  const quantityOptions = [
+    ...dropdowns.quantities.map((q) => ({
+      value: String(q),
+      label: /^\d+$/.test(String(q)) ? `${Number(q).toLocaleString()} Units (Provisional Tier)` : String(q),
+    })),
+    { value: 'custom', label: 'Other Volume / Custom Batch Size' },
+  ];
 
-/**
- * ARMANO MANUFACTURING DESK — Guided Three-Stage B2B RFQ Experience
- * Stage 1: Select Your Product (Division, SKU or Bespoke)
- * Stage 2: Define Requirements (Material, Dimensions, Colour, Branding, Hardware, Quantity)
- * Stage 3: Business Contact & Pre-Submission Summary (Privacy + Optional Marketing Consent)
- *
- * Privacy Rule: Does NOT secretly save incomplete form entries or track keystrokes.
- */
-export function RFQForm() {
   const searchParams = useSearchParams();
   const paramSku = searchParams.get('sku') || '';
   const paramProduct = searchParams.get('product') || '';
@@ -88,16 +105,20 @@ export function RFQForm() {
   const selectedSku = userSku !== null ? userSku : paramSku;
   const matchedProduct = products.find((p) => p.sku === selectedSku);
   const [division, setDivision] = useState(
-    matchedProduct?.categoryName || 'Cosmetic & Skincare Pouches'
+    matchedProduct?.categoryName || dropdowns.divisions[0] || 'Cosmetic & Skincare Pouches'
   );
+  const [customDivision, setCustomDivision] = useState('');
 
   // Stage 2 State
-  const [materialPreference, setMaterialPreference] = useState('Smooth Matte PU / Vegan Leatherette');
+  const [materialPreference, setMaterialPreference] = useState(dropdowns.materials[0] || '');
+  const [customMaterial, setCustomMaterial] = useState('');
   const [dimensions, setDimensions] = useState('');
   const [colourPreference, setColourPreference] = useState('');
-  const [brandingRequirements, setBrandingRequirements] = useState('Blind Debossing');
-  const [hardwareClosure, setHardwareClosure] = useState('Champagne Gold Coil Zipper & Puller');
-  const [selectedScale, setSelectedScale] = useState('10000');
+  const [brandingRequirements, setBrandingRequirements] = useState(dropdowns.branding[0] || '');
+  const [customBranding, setCustomBranding] = useState('');
+  const [hardwareClosure, setHardwareClosure] = useState(dropdowns.hardware[0] || '');
+  const [customHardware, setCustomHardware] = useState('');
+  const [selectedScale, setSelectedScale] = useState(dropdowns.quantities[0] || '10000');
   const [customQuantity, setCustomQuantity] = useState('');
   const [targetDeadline, setTargetDeadline] = useState('');
 
@@ -124,8 +145,13 @@ export function RFQForm() {
   const turnstileContainerRef = useRef(null);
   const turnstileWidgetIdRef = useRef(null);
 
+  const effectiveDivision = division === CUSTOM_VALUE ? customDivision.trim() : division;
+  const effectiveMaterial = materialPreference === CUSTOM_VALUE ? customMaterial.trim() : materialPreference;
+  const effectiveBranding = brandingRequirements === CUSTOM_VALUE ? customBranding.trim() : brandingRequirements;
+  const effectiveHardware = hardwareClosure === CUSTOM_VALUE ? customHardware.trim() : hardwareClosure;
+
   const activeProductName = matchedProduct
-    ? (matchedProduct.workingName || matchedProduct.name || matchedProduct.title)
+    ? matchedProduct.workingName || matchedProduct.name || matchedProduct.title
     : selectedSku === 'BESPOKE'
     ? 'Bespoke Custom Silhouette (From Client Tech-Pack)'
     : selectedSku === paramSku
@@ -140,14 +166,17 @@ export function RFQForm() {
     { value: 'BESPOKE', label: 'Bespoke Custom Silhouette (From Client Tech-Pack)' },
   ];
 
-  // Sync division automatically when SKU changes
   const handleSkuChange = (val) => {
     setUserSku(val);
     const prod = products.find((p) => p.sku === val);
     if (prod?.categoryName) {
-      setDivision(prod.categoryName);
+      setDivision(dropdowns.divisions.includes(prod.categoryName) ? prod.categoryName : CUSTOM_VALUE);
+      if (!dropdowns.divisions.includes(prod.categoryName)) {
+        setCustomDivision(prod.categoryName);
+      }
     } else if (val === 'BESPOKE') {
-      setDivision('Custom OEM / ODM Manufacturing');
+      const oem = dropdowns.divisions.find((d) => d.toLowerCase().includes('oem')) || dropdowns.divisions[0];
+      setDivision(oem || CUSTOM_VALUE);
     }
     setFieldErrors((prev) => ({ ...prev, product_sku: '' }));
   };
@@ -203,11 +232,23 @@ export function RFQForm() {
     if (!selectedSku) {
       errors.product_sku = 'Please select a catalogue SKU or Bespoke Custom Silhouette.';
     }
+    if (division === CUSTOM_VALUE && !customDivision.trim()) {
+      errors.custom_division = 'Please specify your custom division or product type.';
+    }
     return errors;
   };
 
   const validateStage2 = () => {
     const errors = {};
+    if (materialPreference === CUSTOM_VALUE && !customMaterial.trim()) {
+      errors.custom_material = 'Please specify your preferred material.';
+    }
+    if (brandingRequirements === CUSTOM_VALUE && !customBranding.trim()) {
+      errors.custom_branding = 'Please specify your branding requirement.';
+    }
+    if (hardwareClosure === CUSTOM_VALUE && !customHardware.trim()) {
+      errors.custom_hardware = 'Please specify your hardware or closure preference.';
+    }
     if (selectedScale === 'custom' && !customQuantity.trim()) {
       errors.custom_quantity = 'Please specify your projected batch quantity or programme scope.';
     }
@@ -294,6 +335,13 @@ export function RFQForm() {
       return;
     }
 
+    const siteKeyConfigured = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+    if (siteKeyConfigured && !turnstileToken) {
+      setFieldErrors({ turnstile: 'Please complete the security verification check before submitting.' });
+      setGeneralError('Please complete the Cloudflare Turnstile verification before submitting.');
+      return;
+    }
+
     setFieldErrors({});
     setStatus('submitting');
 
@@ -304,26 +352,32 @@ export function RFQForm() {
       .filter(Boolean)
       .join('\n');
 
+    const isStandardTier = ['10000', '20000', '50000', 'custom'].includes(String(selectedScale));
     const payload = {
       contact_person: contactPerson.trim(),
       company_name: companyName.trim(),
       business_email: businessEmail.trim().toLowerCase(),
       phone_number: phoneNumber.trim(),
-      division,
+      division: effectiveDivision || 'Cosmetic & Skincare Pouches',
       product_sku: selectedSku,
-      material_preference: materialPreference,
+      material_preference: effectiveMaterial,
       dimensions: dimensions.trim(),
       colour_preference: colourPreference.trim(),
-      branding_requirements: brandingRequirements,
-      hardware_closure: hardwareClosure,
-      provisional_quantity: selectedScale,
-      custom_quantity: selectedScale === 'custom' ? customQuantity.trim() : null,
+      branding_requirements: effectiveBranding,
+      hardware_closure: effectiveHardware,
+      provisional_quantity: isStandardTier ? String(selectedScale) : 'custom',
+      custom_quantity:
+        selectedScale === 'custom'
+          ? customQuantity.trim()
+          : !isStandardTier
+          ? String(selectedScale)
+          : null,
       customisation_requirements: combinedNotes || null,
       privacy_consent: privacyConsent,
       marketing_consent: marketingConsent,
       whatsapp_consent: whatsappConsent,
       website: honeypot,
-      turnstile_token: turnstileToken || 'TEST_PASS_TOKEN',
+      turnstile_token: turnstileToken || (process.env.NODE_ENV !== 'production' ? 'TEST_PASS_TOKEN' : ''),
     };
 
     try {
@@ -548,10 +602,25 @@ export function RFQForm() {
             label="Manufacturing Division"
             name="division"
             value={division}
-            onChange={(e) => setDivision(e.target.value)}
-            options={DIVISION_OPTIONS}
+            onChange={(e) => {
+              setDivision(e.target.value);
+              setFieldErrors((prev) => ({ ...prev, custom_division: '' }));
+            }}
+            options={divisionOptions}
             required
           />
+
+          {division === CUSTOM_VALUE && (
+            <InputField
+              label="Specify Custom Division / Product Line"
+              name="custom_division"
+              placeholder="e.g., Insulated Cosmetic Travel Cases"
+              value={customDivision}
+              onChange={(e) => setCustomDivision(e.target.value)}
+              error={fieldErrors.custom_division}
+              required
+            />
+          )}
 
           <SelectField
             label="Select Catalogue SKU or Custom Enquiry"
@@ -559,7 +628,7 @@ export function RFQForm() {
             value={selectedSku}
             onChange={(e) => handleSkuChange(e.target.value)}
             options={skuOptions}
-            placeholder="Select catalogue SKU (AR-001 – AR-013) or Bespoke..."
+            placeholder="Select catalogue SKU or Bespoke..."
             error={fieldErrors.product_sku}
             required
           />
@@ -577,12 +646,29 @@ export function RFQForm() {
               </div>
               <div className="min-w-0 space-y-0.5">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-[#8C6F34] block font-semibold">
-                  {matchedProduct.sku} • {matchedProduct.categoryName || division}
+                  {matchedProduct.sku} • {matchedProduct.categoryName || effectiveDivision}
                 </span>
                 <p className="text-sm font-serif text-[#0A261D] truncate">{activeProductName}</p>
               </div>
             </div>
           )}
+
+          <div className="p-3.5 rounded-sm bg-[#FBF9F5] border border-[#E8D5B5] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start gap-2.5">
+              <Upload className="w-4 h-4 text-[#C5A059] shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <strong className="text-[#0A261D] block">Have your own design sketch or tech-pack?</strong>
+                <span className="text-[#5A5D64]">Upload your artwork/PDF and description directly to our desk.</span>
+              </div>
+            </div>
+            <Link
+              href="/custom-design"
+              className="inline-flex items-center gap-1.5 font-mono uppercase text-[11px] text-[#0A261D] hover:text-[#8C6F34] underline shrink-0"
+            >
+              <span>Share Your Design</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
 
           <div className="pt-2 flex justify-end">
             <Button type="button" variant="primary" size="md" icon={ArrowRight} onClick={handleNext}>
@@ -596,13 +682,29 @@ export function RFQForm() {
       {step === 2 && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <SelectField
-              label="Material Preference"
-              name="material_preference"
-              value={materialPreference}
-              onChange={(e) => setMaterialPreference(e.target.value)}
-              options={MATERIAL_OPTIONS}
-            />
+            <div className="space-y-3">
+              <SelectField
+                label="Material Preference"
+                name="material_preference"
+                value={materialPreference}
+                onChange={(e) => {
+                  setMaterialPreference(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, custom_material: '' }));
+                }}
+                options={materialOptions}
+              />
+              {materialPreference === CUSTOM_VALUE && (
+                <InputField
+                  label="Specify Custom Material"
+                  name="custom_material"
+                  placeholder="e.g., Recycled Ripstop Nylon 420D"
+                  value={customMaterial}
+                  onChange={(e) => setCustomMaterial(e.target.value)}
+                  error={fieldErrors.custom_material}
+                  required
+                />
+              )}
+            </div>
             <InputField
               label="Approximate Dimensions (Optional)"
               name="dimensions"
@@ -620,23 +722,55 @@ export function RFQForm() {
               value={colourPreference}
               onChange={(e) => setColourPreference(e.target.value)}
             />
-            <SelectField
-              label="Branding Requirements"
-              name="branding_requirements"
-              value={brandingRequirements}
-              onChange={(e) => setBrandingRequirements(e.target.value)}
-              options={BRANDING_OPTIONS}
-            />
+            <div className="space-y-3">
+              <SelectField
+                label="Branding Requirements"
+                name="branding_requirements"
+                value={brandingRequirements}
+                onChange={(e) => {
+                  setBrandingRequirements(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, custom_branding: '' }));
+                }}
+                options={brandingOptions}
+              />
+              {brandingRequirements === CUSTOM_VALUE && (
+                <InputField
+                  label="Specify Custom Branding"
+                  name="custom_branding"
+                  placeholder="e.g., Custom Silicone Patch + Embroidery"
+                  value={customBranding}
+                  onChange={(e) => setCustomBranding(e.target.value)}
+                  error={fieldErrors.custom_branding}
+                  required
+                />
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <SelectField
-              label="Hardware & Closure"
-              name="hardware_closure"
-              value={hardwareClosure}
-              onChange={(e) => setHardwareClosure(e.target.value)}
-              options={HARDWARE_OPTIONS}
-            />
+            <div className="space-y-3">
+              <SelectField
+                label="Hardware & Closure"
+                name="hardware_closure"
+                value={hardwareClosure}
+                onChange={(e) => {
+                  setHardwareClosure(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, custom_hardware: '' }));
+                }}
+                options={hardwareOptions}
+              />
+              {hardwareClosure === CUSTOM_VALUE && (
+                <InputField
+                  label="Specify Custom Hardware"
+                  name="custom_hardware"
+                  placeholder="e.g., Antique Brass YKK #5 Zipper"
+                  value={customHardware}
+                  onChange={(e) => setCustomHardware(e.target.value)}
+                  error={fieldErrors.custom_hardware}
+                  required
+                />
+              )}
+            </div>
             <SelectField
               label="Estimated Order Quantity"
               name="provisional_quantity"
@@ -777,7 +911,11 @@ export function RFQForm() {
       {/* STAGE 4 — REVIEW, EDIT & SUBMIT */}
       {step === 4 && (() => {
         const quantityDisplay =
-          selectedScale === 'custom' ? customQuantity : `${Number(selectedScale).toLocaleString('en-IN')} units`;
+          selectedScale === 'custom'
+            ? customQuantity
+            : /^\d+$/.test(String(selectedScale))
+            ? `${Number(selectedScale).toLocaleString('en-IN')} units`
+            : String(selectedScale);
         const missingOptional = [
           !dimensions.trim() && 'Dimensions',
           !colourPreference.trim() && 'Colour / Shade',
@@ -786,12 +924,12 @@ export function RFQForm() {
         const completedOptionalCount = 3 - missingOptional.length;
         const summaryText = [
           'ARMANO — RFQ Brief Summary',
-          `Division: ${division}`,
+          `Division: ${effectiveDivision}`,
           `Product: ${selectedSku}${activeProductName ? ` — ${activeProductName}` : ''}`,
           `Quantity: ${quantityDisplay}`,
-          `Material: ${materialPreference}`,
-          `Branding: ${brandingRequirements}`,
-          `Hardware: ${hardwareClosure}`,
+          `Material: ${effectiveMaterial}`,
+          `Branding: ${effectiveBranding}`,
+          `Hardware: ${effectiveHardware}`,
           `Dimensions: ${dimensions.trim() || 'Not specified (to confirm during sampling)'}`,
           `Colour / Shade: ${colourPreference.trim() || 'Not specified'}`,
           `Target Deadline: ${targetDeadline || 'Flexible / not specified'}`,
@@ -873,7 +1011,7 @@ export function RFQForm() {
                 </button>
               </div>
               <div className="text-[#4A4D53]">
-                <div><strong className="text-[#121316]">Division:</strong> {division}</div>
+                <div><strong className="text-[#121316]">Division:</strong> {effectiveDivision}</div>
                 <div><strong className="text-[#121316]">SKU:</strong> {selectedSku}{activeProductName ? ` — ${activeProductName}` : ''}</div>
               </div>
             </div>
@@ -888,9 +1026,9 @@ export function RFQForm() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[#4A4D53]">
                 <div><strong className="text-[#121316]">Quantity:</strong> {quantityDisplay}</div>
-                <div><strong className="text-[#121316]">Material:</strong> {materialPreference}</div>
-                <div><strong className="text-[#121316]">Branding:</strong> {brandingRequirements}</div>
-                <div><strong className="text-[#121316]">Hardware:</strong> {hardwareClosure}</div>
+                <div><strong className="text-[#121316]">Material:</strong> {effectiveMaterial}</div>
+                <div><strong className="text-[#121316]">Branding:</strong> {effectiveBranding}</div>
+                <div><strong className="text-[#121316]">Hardware:</strong> {effectiveHardware}</div>
                 <div>
                   <strong className="text-[#121316]">Dimensions:</strong>{' '}
                   {dimensions.trim() ? dimensions : <span className="text-amber-800 italic">Not specified</span>}

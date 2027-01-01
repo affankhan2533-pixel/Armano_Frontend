@@ -17,8 +17,10 @@ export const metadata = {
   },
 };
 
-export default function ProductsPage() {
-  const allProducts = getProducts();
+export const dynamic = 'force-dynamic';
+
+export default async function ProductsPage() {
+  const allProducts = await getProducts();
 
   return (
     <div className="bg-[#F7F4EF] text-[#242424] min-h-screen py-10 sm:py-16">

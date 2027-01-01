@@ -220,6 +220,7 @@ export function AdminDashboardClient({ initialAdmin }) {
   const [dataProvider, setDataProvider] = useState('none');
   const [dataLoadError, setDataLoadError] = useState('');
   const [settingsMsg, setSettingsMsg] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const loadDashboardData = useCallback(async () => {
     if (!admin) return;
@@ -442,6 +443,7 @@ export function AdminDashboardClient({ initialAdmin }) {
   const updatePassport = async (updates) => {
     if (!selectedPassport) return;
     setSavingPassport(true);
+    setActionError('');
     try {
       const res = await fetch(`/api/admin/enquiries/${selectedPassport.id}`, {
         method: 'PATCH',
@@ -452,6 +454,26 @@ export function AdminDashboardClient({ initialAdmin }) {
       if (data.success) {
         setSelectedPassport(data.project);
         loadDashboardData();
+      } else {
+        setActionError(data.error || 'Failed to update passport.');
+      }
+    } finally {
+      setSavingPassport(false);
+    }
+  };
+
+  const deleteSelectedPassport = async () => {
+    if (!selectedPassport) return;
+    setSavingPassport(true);
+    setActionError('');
+    try {
+      const res = await fetch(`/api/admin/enquiries/${selectedPassport.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSelectedPassport(null);
+        loadDashboardData();
+      } else {
+        setActionError(data.error || 'Failed to delete enquiry.');
       }
     } finally {
       setSavingPassport(false);
@@ -461,6 +483,7 @@ export function AdminDashboardClient({ initialAdmin }) {
   const addInternalNote = async (e) => {
     e.preventDefault();
     if (!selectedPassport || !newNote.trim()) return;
+    setActionError('');
     const res = await fetch(`/api/admin/enquiries/${selectedPassport.id}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -470,39 +493,66 @@ export function AdminDashboardClient({ initialAdmin }) {
     if (data.success) {
       setPassportNotes((prev) => [data.note, ...prev]);
       setNewNote('');
+    } else {
+      setActionError(data.error || 'Failed to save internal note.');
     }
   };
 
   const seedProducts = async () => {
+    setActionError('');
     const res = await fetch('/api/admin/products', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'seed' }),
     });
-    if (res.ok) loadDashboardData();
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      loadDashboardData();
+    } else {
+      setActionError(data.error || 'Failed to seed catalogue.');
+    }
   };
 
   const saveEditedProduct = async (e) => {
     e.preventDefault();
     if (!editingProduct) return;
+    setActionError('');
     const res = await fetch(`/api/admin/products/${editingProduct.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(editingProduct),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
       setEditingProduct(null);
       loadDashboardData();
+    } else {
+      setActionError(data.error || 'Failed to update product.');
+    }
+  };
+
+  const deleteEditedProduct = async () => {
+    if (!editingProduct) return;
+    setActionError('');
+    const res = await fetch(`/api/admin/products/${editingProduct.id}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setEditingProduct(null);
+      loadDashboardData();
+    } else {
+      setActionError(data.error || 'Failed to delete product.');
     }
   };
 
   const createNewProduct = async (e) => {
     e.preventDefault();
+    setActionError('');
     const res = await fetch('/api/admin/products', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newProduct),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
       setShowAddProduct(false);
       setNewProduct({
@@ -515,26 +565,32 @@ export function AdminDashboardClient({ initialAdmin }) {
         dimensions: 'Owner confirmation required',
       });
       loadDashboardData();
+    } else {
+      setActionError(data.error || 'Failed to create product.');
     }
   };
 
   const saveSettings = async (e) => {
     e.preventDefault();
     setSettingsMsg('');
+    setActionError('');
     const res = await fetch('/api/admin/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
       setSettingsMsg('Settings saved and audited.');
+    } else {
+      setActionError(data.error || 'Failed to save settings.');
     }
   };
 
   // Unauthenticated View: Secure Sign-In Only
   if (!admin) {
     return (
-      <div className="min-h-[75vh] bg-[#FBF9F5] flex items-center justify-center px-4 py-16">
+      <div className="min-h-screen bg-[#FBF9F5] flex items-center justify-center px-4 py-16">
         <div className="w-full max-w-md bg-white border border-[#E8D5B5] rounded-sm shadow-sm p-8 space-y-6">
           <div className="text-center space-y-2">
             <div className="w-12 h-12 rounded-full bg-[#0A261D] text-[#C5A059] flex items-center justify-center mx-auto">
@@ -679,6 +735,13 @@ export function AdminDashboardClient({ initialAdmin }) {
               <button type="button" onClick={loadDashboardData} className="rounded-md border border-amber-400 px-3 py-1.5 font-medium">Retry</button>
             </div>
           )}
+
+        {actionError && (
+          <div role="alert" className="p-3 bg-red-50 border border-red-200 text-red-900 rounded-sm text-xs flex items-center justify-between gap-2">
+            <span>{actionError}</span>
+            <button type="button" onClick={() => setActionError('')} className="p-1"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        )}
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
@@ -939,6 +1002,40 @@ export function AdminDashboardClient({ initialAdmin }) {
               />
               <span>Enable Enquiry Email Notifications (requires verified Resend domain)</span>
             </label>
+
+            <div className="pt-4 border-t border-[#E8D5B5] space-y-3">
+              <h3 className="text-base font-serif text-[#0A261D]">
+                Customizable RFQ &amp; Custom Design Dropdowns (One Option Per Line)
+              </h3>
+              {[
+                ['divisions', 'Manufacturing Divisions / Categories'],
+                ['materials', 'Material Options'],
+                ['branding', 'Branding Methods'],
+                ['hardware', 'Hardware & Closure Options'],
+                ['quantities', 'Provisional Order Quantity Tiers'],
+              ].map(([fieldKey, fieldLabel]) => (
+                <div key={fieldKey}>
+                  <label className="block font-mono uppercase text-[10px] text-[#5A5D64] mb-1">
+                    {fieldLabel}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={(settings.rfq_dropdown_options?.[fieldKey] || []).join('\n')}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        rfq_dropdown_options: {
+                          ...(settings.rfq_dropdown_options || {}),
+                          [fieldKey]: e.target.value.split('\n'),
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-[#E8D5B5] rounded-sm text-xs font-mono"
+                  />
+                </div>
+              ))}
+            </div>
+
             <button type="submit" className="px-6 py-2.5 rounded-sm bg-[#0A261D] text-[#FBF9F5] font-mono uppercase cursor-pointer">
               Save Business Settings
             </button>
@@ -1069,6 +1166,30 @@ export function AdminDashboardClient({ initialAdmin }) {
               <div><strong>Dimensions:</strong> {selectedPassport.dimensions || '—'}</div>
               <div className="col-span-2"><strong>Notes:</strong> {selectedPassport.technical_requirements || 'None'}</div>
             </div>
+
+            {Array.isArray(selectedPassport.design_files) && selectedPassport.design_files.length > 0 && (
+              <div className="p-4 bg-[#F3EFE6]/60 border border-[#C5A059]/40 rounded-sm space-y-2 text-xs">
+                <span className="font-mono uppercase text-[10px] text-[#8C6F34] font-semibold block">
+                  Client Design Attachments ({selectedPassport.design_files.length})
+                </span>
+                <ul className="space-y-1.5">
+                  {selectedPassport.design_files.map((file) => (
+                    <li key={file.id} className="flex items-center justify-between gap-2">
+                      <span className="text-[#0A261D] font-medium truncate">
+                        {file.filename} ({Math.round((file.size_bytes || 0) / 1024)} KB)
+                      </span>
+                      <a
+                        href={`/api/admin/designs/${file.id}`}
+                        download={file.filename}
+                        className="px-2.5 py-1 bg-[#0A261D] text-[#FBF9F5] font-mono text-[10px] uppercase rounded-xs shrink-0"
+                      >
+                        Download
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* Deterministic Sales Brief Panel */}
             <SalesBriefPanel key={selectedPassport.id} project={selectedPassport} />
@@ -1302,6 +1423,17 @@ export function AdminDashboardClient({ initialAdmin }) {
                 </div>
               ))}
             </div>
+
+            <div className="pt-4 border-t border-[#E8D5B5] flex justify-end">
+              <button
+                type="button"
+                disabled={savingPassport}
+                onClick={deleteSelectedPassport}
+                className="px-4 py-2 rounded-sm border border-red-300 text-red-800 hover:bg-red-50 text-xs font-mono uppercase cursor-pointer"
+              >
+                Delete Enquiry &amp; Passport
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1322,7 +1454,10 @@ export function AdminDashboardClient({ initialAdmin }) {
               <input type="checkbox" checked={editingProduct.is_published} onChange={(e) => setEditingProduct({ ...editingProduct, is_published: e.target.checked })} />
               <span>Published in public catalogue</span>
             </label>
-            <button type="submit" className="w-full py-2.5 bg-[#0A261D] text-[#FBF9F5] font-mono uppercase rounded-sm cursor-pointer">Save Product</button>
+            <div className="flex gap-2">
+              <button type="submit" className="flex-1 py-2.5 bg-[#0A261D] text-[#FBF9F5] font-mono uppercase rounded-sm cursor-pointer">Save Product</button>
+              <button type="button" onClick={deleteEditedProduct} className="px-4 py-2.5 border border-red-300 text-red-800 hover:bg-red-50 font-mono uppercase rounded-sm cursor-pointer">Delete</button>
+            </div>
           </form>
         </div>
       )}

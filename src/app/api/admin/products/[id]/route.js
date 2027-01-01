@@ -1,14 +1,49 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import {
   requireAdminRole,
   logAdminAuditEvent,
   verifySameOrigin,
 } from '@/lib/server/adminAuth';
-import { getSupabaseServiceClient } from '@/lib/server/supabase';
-import { sanitizeString } from '@/lib/server/validation';
+import { getMongoDb } from '@/lib/server/mongodb';
+import { deleteProduct, getProductById, updateProduct } from '@/lib/server/repositories';
+import { isSafeImagePath, isValidIdParam, sanitizeString } from '@/lib/server/validation';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+function revalidateCataloguePaths(slug = null) {
+  try {
+    revalidatePath('/products');
+    revalidatePath('/cosmetic-pouches');
+    revalidatePath('/contact');
+    if (slug) revalidatePath(`/products/${slug}`);
+  } catch {
+    // ignore outside Next request context
+  }
+}
+
+export async function GET(request, { params }) {
+  const { errorResponse } = await requireAdminRole(['super_admin', 'admin', 'operations'], request);
+  if (errorResponse) return errorResponse;
+
+  const { id } = await params;
+  if (!isValidIdParam(id)) {
+    return NextResponse.json({ success: false, error: 'Invalid product ID format' }, { status: 400 });
+  }
+
+  const db = await getMongoDb();
+  if (!db) {
+    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
+  }
+
+  const product = await getProductById(db, id);
+  if (!product) {
+    return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
+  }
+
+  return NextResponse.json({ success: true, product });
+}
 
 export async function PATCH(request, { params }) {
   if (!verifySameOrigin(request)) {
@@ -19,17 +54,16 @@ export async function PATCH(request, { params }) {
   if (errorResponse) return errorResponse;
 
   const { id } = await params;
+  if (!isValidIdParam(id)) {
+    return NextResponse.json({ success: false, error: 'Invalid product ID format' }, { status: 400 });
+  }
+
   const body = await request.json().catch(() => null);
-  if (!body) {
+  if (!body || typeof body !== 'object') {
     return NextResponse.json({ success: false, error: 'Invalid payload' }, { status: 400 });
   }
 
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
-    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
-  }
-
-  const updates = { updated_at: new Date().toISOString() };
+  const updates = {};
   const textFields = [
     ['title', 180],
     ['category_slug', 100],
@@ -43,7 +77,6 @@ export async function PATCH(request, { params }) {
     ['sampling_availability', 120],
     ['production_lead_time', 120],
     ['technical_notes', 1000],
-    ['hero_image', 300],
   ];
 
   for (const [key, maxLen] of textFields) {
@@ -52,29 +85,77 @@ export async function PATCH(request, { params }) {
     }
   }
 
+  if (typeof body.hero_image === 'string') {
+    if (!isSafeImagePath(body.hero_image)) {
+      return NextResponse.json({ success: false, error: 'Invalid hero_image URL or path' }, { status: 400 });
+    }
+    updates.hero_image = sanitizeString(body.hero_image, 300);
+  }
+
   if (typeof body.is_published === 'boolean') {
     updates.is_published = body.is_published;
   }
 
-  const { data: updated, error } = await supabase
-    .from('products')
-    .update(updates)
-    .eq('id', id)
-    .select('*')
-    .single();
+  const db = await getMongoDb();
+  if (!db) {
+    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
+  }
 
-  if (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  try {
+    const updated = await updateProduct(db, id, updates);
+    if (!updated) {
+      return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
+    }
+
+    await logAdminAuditEvent({
+      adminId: admin.id,
+      adminEmail: admin.email,
+      action: 'PRODUCT_UPDATED',
+      resourceType: 'products',
+      resourceId: updated.sku,
+      request,
+    });
+
+    revalidateCataloguePaths(updated.slug);
+    return NextResponse.json({ success: true, product: updated });
+  } catch (err) {
+    console.error('[ADMIN_PRODUCT_PATCH]', err.message);
+    return NextResponse.json({ success: false, error: 'Failed to update product.' }, { status: 500 });
+  }
+}
+
+export async function DELETE(request, { params }) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ success: false, error: 'Invalid origin' }, { status: 403 });
+  }
+
+  const { admin, errorResponse } = await requireAdminRole(['super_admin', 'admin'], request);
+  if (errorResponse) return errorResponse;
+
+  const { id } = await params;
+  if (!isValidIdParam(id)) {
+    return NextResponse.json({ success: false, error: 'Invalid product ID format' }, { status: 400 });
+  }
+
+  const db = await getMongoDb();
+  if (!db) {
+    return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
+  }
+
+  const deleted = await deleteProduct(db, id);
+  if (!deleted) {
+    return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
   }
 
   await logAdminAuditEvent({
     adminId: admin.id,
     adminEmail: admin.email,
-    action: 'PRODUCT_UPDATED',
+    action: 'PRODUCT_DELETED',
     resourceType: 'products',
-    resourceId: updated.sku,
+    resourceId: deleted.sku,
     request,
   });
 
-  return NextResponse.json({ success: true, product: updated });
+  revalidateCataloguePaths(deleted.slug);
+  return NextResponse.json({ success: true, deletedId: id });
 }

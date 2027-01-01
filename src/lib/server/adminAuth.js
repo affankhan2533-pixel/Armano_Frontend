@@ -1,28 +1,26 @@
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { getSupabaseServiceClient } from '@/lib/server/supabase';
-import { extractClientIp, hashClientIdentifier } from '@/lib/server/rateLimiter';
+import { getMongoDb } from './mongodb.js';
+import {
+  createAdminSessionRecord,
+  findActiveSessionWithAdmin,
+  logAuditEvent,
+} from './repositories.js';
+import { extractClientIp, hashClientIdentifier } from './rateLimiter.js';
 
 export const ADMIN_SESSION_COOKIE = 'armano_admin_session';
 const SESSION_TTL_HOURS = 8;
 
-/**
- * Hash a password using Node's built-in crypto.scryptSync with a random 16-byte salt.
- * Format: scrypt$<saltHex>$<hashHex>
- */
 export function hashPassword(password) {
-  if (!password || typeof password !== 'string' || password.length < 10) {
-    throw new Error('Password must be at least 10 characters.');
+  if (!password || typeof password !== 'string' || password.length < 12) {
+    throw new Error('Password must be at least 12 characters.');
   }
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return `scrypt$${salt}$${derived}`;
 }
 
-/**
- * Verify password against stored scrypt hash using constant-time comparison.
- */
 export function verifyPassword(password, storedHash) {
   if (!password || !storedHash || typeof storedHash !== 'string') return false;
   const parts = storedHash.split('$');
@@ -54,27 +52,30 @@ export function createSessionCookieOptions(expiresAt) {
 }
 
 /**
- * Verify Origin/Host on mutating admin requests (CSRF protection).
+ * Strict Origin/Host CSRF protection for mutating endpoints.
  */
 export function verifySameOrigin(request) {
   if (process.env.NODE_ENV !== 'production') return true;
   const origin = request.headers.get('origin');
   const host = request.headers.get('host');
-  if (!origin || !host) return true;
+  if (!origin || !host) return false;
   try {
-    const originHost = new URL(origin).host;
-    return originHost === host || originHost.endsWith(host);
+    const originHost = new URL(origin).host.toLowerCase();
+    return originHost === host.toLowerCase();
   } catch {
     return false;
   }
 }
 
-/**
- * Create a server-side session for an authenticated administrator.
- */
+export function hasAdminRole(admin, allowedRoles) {
+  if (!admin || !admin.role) return false;
+  if (!Array.isArray(allowedRoles) || allowedRoles.length === 0) return true;
+  return allowedRoles.includes(admin.role);
+}
+
 export async function createAdminSession(adminId, request) {
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) throw new Error('Database not configured.');
+  const db = await getMongoDb();
+  if (!db) throw new Error('Database not configured.');
 
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
@@ -82,64 +83,25 @@ export async function createAdminSession(adminId, request) {
   const ipHash = hashClientIdentifier(extractClientIp(request));
   const userAgent = (request.headers.get('user-agent') || '').slice(0, 280);
 
-  const { error } = await supabase.from('admin_sessions').insert({
-    admin_id: adminId,
-    token_hash: tokenHash,
-    expires_at: expiresAt.toISOString(),
-    ip_hash: ipHash,
-    user_agent: userAgent,
-  });
-
-  if (error) {
-    throw new Error('Failed to create admin session.');
-  }
-
+  await createAdminSessionRecord(db, { adminId, tokenHash, expiresAt, ipHash, userAgent });
   return { rawToken, expiresAt };
 }
 
-/**
- * Read and validate the current authenticated administrator from HTTP-only cookie.
- * Returns null if unauthenticated or expired.
- */
 export async function getAuthenticatedAdmin() {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
     if (!token) return null;
 
-    const supabase = getSupabaseServiceClient();
-    if (!supabase) return null;
+    const db = await getMongoDb();
+    if (!db) return null;
 
-    const tokenHash = hashSessionToken(token);
-    const { data: session, error: sessErr } = await supabase
-      .from('admin_sessions')
-      .select('id, admin_id, expires_at')
-      .eq('token_hash', tokenHash)
-      .single();
-
-    if (sessErr || !session) return null;
-    if (new Date(session.expires_at) <= new Date()) {
-      await supabase.from('admin_sessions').delete().eq('id', session.id);
-      return null;
-    }
-
-    const { data: admin, error: adminErr } = await supabase
-      .from('admins')
-      .select('id, email, full_name, role, is_active, last_login_at')
-      .eq('id', session.admin_id)
-      .single();
-
-    if (adminErr || !admin || !admin.is_active) return null;
-
-    return { ...admin, sessionId: session.id };
+    return await findActiveSessionWithAdmin(db, hashSessionToken(token));
   } catch {
     return null;
   }
 }
 
-/**
- * Record an administrative audit event.
- */
 export async function logAdminAuditEvent({
   adminId = null,
   adminEmail = null,
@@ -150,18 +112,18 @@ export async function logAdminAuditEvent({
   request = null,
 }) {
   try {
-    const supabase = getSupabaseServiceClient();
-    if (!supabase) return;
+    const db = await getMongoDb();
+    if (!db) return;
     const ipHash = request ? hashClientIdentifier(extractClientIp(request)) : null;
 
-    await supabase.from('admin_audit_events').insert({
-      admin_id: adminId,
-      admin_email: adminEmail,
+    await logAuditEvent(db, {
+      adminId,
+      adminEmail,
       action,
-      resource_type: resourceType,
-      resource_id: resourceId ? String(resourceId) : null,
+      resourceType,
+      resourceId,
       details,
-      ip_hash: ipHash,
+      ipHash,
     });
   } catch (err) {
     console.warn('[AUDIT_LOG_WARN]', err.message);

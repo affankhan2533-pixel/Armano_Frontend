@@ -6,11 +6,13 @@ import { ProductGallery } from '@/components/product/ProductGallery';
 import { BrandLogoPreview } from '@/components/product/BrandLogoPreview';
 import { ArrowLeft, ArrowRight, Phone, ShieldCheck, Sliders, AlertTriangle } from 'lucide-react';
 
+export const dynamic = 'force-dynamic';
+
 /**
  * Pre-generate static routes for all 13 verified SKUs (AR-001 through AR-013)
  */
 export async function generateStaticParams() {
-  const products = getProducts();
+  const products = await getProducts();
   return products.map((product) => ({
     slug: product.slug,
   }));
@@ -21,7 +23,7 @@ export async function generateStaticParams() {
  */
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  const product = getProductBySlug(slug);
+  const product = await getProductBySlug(slug);
 
   if (!product) {
     return {
@@ -60,14 +62,14 @@ export async function generateMetadata({ params }) {
 
 export default async function ProductDetailPage({ params }) {
   const { slug } = await params;
-  const product = getProductBySlug(slug);
+  const product = await getProductBySlug(slug);
 
   if (!product) {
     notFound();
   }
 
   const displayName = product.workingName || product.name || product.title;
-  const relatedProducts = getRelatedProducts(product.sku, product.category, 3);
+  const relatedProducts = await getRelatedProducts(product.sku, product.category, 3);
 
   // Factual Structured Data (JSON-LD) — Zero Speculative Prices, Reviews, or InStock Claims
   const jsonLd = {
